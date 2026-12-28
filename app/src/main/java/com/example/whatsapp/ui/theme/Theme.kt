@@ -1,7 +1,5 @@
 package com.example.whatsapp.ui.theme
 
-import android.app.Activity
-import android.content.Context
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
@@ -14,48 +12,66 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import com.example.whatsapp.localization.LocalAppStrings
+import com.example.whatsapp.localization.stringsForLanguage
 
 private val DarkColorScheme = darkColorScheme(
     primary = WhatsAppGreen,
-    secondary = WhatsAppMintGreen,
-    tertiary = Pink80,
+    onPrimary = Color(0xFF042219),
+    primaryContainer = Color(0xFF0B3B2E),
+    onPrimaryContainer = Color(0xFFA7F3D0),
+    secondary = EmeraldGlowAccent,
+    onSecondary = Color(0xFF042219),
+    secondaryContainer = Color(0xFF14352B),
+    onSecondaryContainer = Color(0xFFD1FAE5),
+    tertiary = ReadTickBlue,
     background = DarkBackground,
-    surface = DarkSurface,
-    surfaceVariant = DarkSurface,
-    onPrimary = Color.White,
-    onSecondary = Color.White,
     onBackground = DarkText,
+    surface = DarkSurface,
     onSurface = DarkText,
-    onSurfaceVariant = DarkSecondaryText
+    surfaceVariant = DarkSurfaceVariant,
+    onSurfaceVariant = DarkSecondaryText,
+    outlineVariant = DarkHairline,
+    error = DangerRed
 )
 
 private val LightColorScheme = lightColorScheme(
-    primary = WhatsAppGreen,
-    secondary = WhatsAppMintGreen,
-    tertiary = Pink40,
-    background = Color.White,
-    surface = Color.White,
-    surfaceVariant = Color(0xFFF0F2F5),
+    primary = WhatsAppDarkGreen,
     onPrimary = Color.White,
+    primaryContainer = WhatsAppMintGreen,
+    onPrimaryContainer = Color(0xFF022C22),
+    secondary = WhatsAppGreen,
     onSecondary = Color.White,
-    onBackground = Color.Black,
-    onSurface = Color.Black,
-    onSurfaceVariant = Color.Gray
+    secondaryContainer = Color(0xFFE6F7F0),
+    onSecondaryContainer = Color(0xFF064E3B),
+    tertiary = ReadTickBlue,
+    background = LightBackground,
+    onBackground = Color(0xFF0B1F19),
+    surface = LightSurface,
+    onSurface = Color(0xFF0B1F19),
+    surfaceVariant = LightSurfaceVariant,
+    onSurfaceVariant = Color(0xFF4F6B62),
+    outlineVariant = LightHairline,
+    error = DangerRed
 )
 
-val LocalThemePreference = compositionLocalOf<Boolean> { false }
+val LocalThemePreference = compositionLocalOf { false }
 
 @Composable
 fun WhatsappTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    // Dynamic color is available on Android 12+
     dynamicColor: Boolean = false,
+    languageCode: String = "en",
+    fontScale: Float = 1.0f,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
-    // Use the darkTheme parameter directly (passed from MainActivity observing ThemeViewModel)
     val isDark = darkTheme
-    
+    val appStrings = stringsForLanguage(languageCode)
+    val layoutDirection = if (appStrings.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+
     val colorScheme = when {
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
@@ -64,10 +80,14 @@ fun WhatsappTheme(
         else -> LightColorScheme
     }
 
-    CompositionLocalProvider(LocalThemePreference provides isDark) {
+    CompositionLocalProvider(
+        LocalThemePreference provides isDark,
+        LocalAppStrings provides appStrings,
+        LocalLayoutDirection provides layoutDirection
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = Typography,
+            typography = buildAppTypography(isRtl = appStrings.isRtl, fontScale = fontScale),
             content = content
         )
     }

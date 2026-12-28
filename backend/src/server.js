@@ -1,0 +1,64 @@
+import http from 'node:http';
+import { pathToFileURL } from 'node:url';
+import { loadConfig } from './config.js';
+import { RealtimeHub } from './realtime.js';
+import { createRouter } from './routes.js';
+import { JsonStore } from './store.js';
+import { createRateLimiter } from './validation.js';
+
+export function createAppServer(env = process.env) {
+  const config = loadConfig(env);
+  if (config.ephemeralSecret && env.NODE_ENV === 'production') {
+    console.warn('[digital-chat] WARNING: JWT_SECRET not set; using ephemeral secret. Set JWT_SECRET in production!');
+  }
+
+  const store = new JsonStore(config.dataDir);
+  const realtime = new RealtimeHub();
+  const authLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 30 });
+  const apiLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 240 });
+  const router = createRouter({ config, store, realtime, authLimiter, apiLimiter });
+
+  const server = http.createServer(async (req, res) => {
+    // Baseline security headers
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+
+    // Strict CORS allowlist (never reflect arbitrary origins with credentials)
+    const origin = req.headers.origin;
+    if (origin && config.allowedOrigins.includes(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,DELETE,OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization');
+    }
+
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204);
+      return res.end();
+    }
+
+    try {
+      await router(req, res);
+    } catch (err) {
+      const status = err && Number.isInteger(err.statusCode) ? err.statusCode : 500;
+      const message = status >= 500 ? 'Internal server error' : err.message;
+      if (status >= 500) console.error('[digital-chat] Error:', err);
+      if (!res.headersSent) {
+        res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ error: message }));
+      }
+    }
+  });
+
+  return { server, config, store, realtime };
+}
+
+const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+if (isMain) {
+  const { server, config } = createAppServer();
+  server.listen(config.port, config.host, () => {
+    console.log(`[digital-chat] Backend listening on http://${config.host}:${config.port}`);
+  });
+}

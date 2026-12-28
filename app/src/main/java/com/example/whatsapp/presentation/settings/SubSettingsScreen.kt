@@ -1,489 +1,866 @@
 package com.example.whatsapp.presentation.settings
 
-import androidx.compose.foundation.background
+import android.content.Intent
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.PersonOutline
+import androidx.compose.material.icons.outlined.Restore
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.colorResource
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
-import com.example.whatsapp.R
+import com.example.whatsapp.localization.LocalAppStrings
+import com.example.whatsapp.models.AppFontScale
+import com.example.whatsapp.models.ChatWallpaper
+import com.example.whatsapp.models.ThemeMode
+import com.example.whatsapp.presentation.chatscreen.components.formatClockTime
+import com.example.whatsapp.presentation.navigation.Routes
+import com.example.whatsapp.presentation.viewmodels.PhoneAuthViewModel
+import com.example.whatsapp.presentation.viewmodels.PlatformViewModel
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SubSettingsScreen(
+private fun SubSettingsShell(
     title: String,
-    items: List<SettingsItem>,
-    navHostController: NavHostController
+    navHostController: NavHostController,
+    content: @Composable (PaddingValues) -> Unit
 ) {
+    val strings = LocalAppStrings.current
+    val colorScheme = MaterialTheme.colorScheme
     Scaffold(
+        containerColor = colorScheme.background,
         topBar = {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color.White)
-                    .padding(top = 30.dp, bottom = 8.dp, start = 16.dp, end = 16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = { navHostController.popBackStack() }) {
-                    Icon(
-                        painter = painterResource(R.drawable.baseline_arrow_back_24),
-                        contentDescription = "Back",
-                        tint = Color.Black
-                    )
+            TopAppBar(
+                modifier = Modifier.statusBarsPadding(),
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = colorScheme.surface,
+                    titleContentColor = colorScheme.onSurface
+                ),
+                navigationIcon = {
+                    IconButton(
+                        onClick = { navHostController.popBackStack() },
+                        modifier = Modifier.testTag("subsettings_back")
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.back)
+                    }
+                },
+                title = {
+                    Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 }
-                Spacer(modifier = Modifier.weight(1f))
-                Text(
-                    text = title,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.Black
-                )
-                Spacer(modifier = Modifier.weight(1f))
-            }
-            HorizontalDivider()
+            )
         }
-    ) { paddingValues ->
-        Column(
+    ) { innerPadding ->
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(paddingValues)
-                .verticalScroll(rememberScrollState())
-                .background(Color.White)
+                .padding(innerPadding)
+                .navigationBarsPadding(),
+            contentAlignment = Alignment.TopCenter
         ) {
-            Spacer(modifier = Modifier.height(8.dp))
-            
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(0.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White)
-            ) {
-                Column {
-                    items.forEachIndexed { index, item ->
-                        SettingsOptionItem(item = item)
-                        if (index < items.size - 1) {
-                            HorizontalDivider(
-                                modifier = Modifier.padding(start = 56.dp),
-                                thickness = 0.5.dp
+            content(PaddingValues(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun SettingSwitchTile(
+    title: String,
+    checked: Boolean,
+    tag: String,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp)
+        )
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.testTag(tag)
+        )
+    }
+}
+
+@Composable
+fun AccountSettingsScreen(
+    navHostController: NavHostController,
+    platformViewModel: PlatformViewModel
+) {
+    val strings = LocalAppStrings.current
+    val context = LocalContext.current
+    val snapshot by platformViewModel.snapshot.collectAsStateWithLifecycle()
+    val authViewModel: PhoneAuthViewModel = hiltViewModel()
+    var showPinDialog by remember { mutableStateOf(false) }
+    var showLogoutDialog by remember { mutableStateOf(false) }
+
+    SubSettingsShell(strings.account, navHostController) { padding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 680.dp),
+            contentPadding = padding,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = RoundedCornerShape(18.dp)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    navHostController.navigate("${Routes.UserProfileSetScreen.route}/edit")
+                                }
+                                .padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Outlined.PersonOutline, null, tint = MaterialTheme.colorScheme.primary)
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(strings.profile, style = MaterialTheme.typography.bodyLarge)
+                        }
+                        HorizontalDivider()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showPinDialog = true }
+                                .padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Outlined.Lock, null, tint = MaterialTheme.colorScheme.primary)
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(strings.twoStepPin, style = MaterialTheme.typography.bodyLarge)
+                            }
+                            Text(
+                                text = if (snapshot.settings.twoStepPin.isBlank()) strings.disabled else strings.enabled,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
                             )
+                        }
+                        HorizontalDivider()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    val json = platformViewModel.exportBackup()
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, json.take(4000))
+                                    }
+                                    context.startActivity(Intent.createChooser(shareIntent, strings.backupNow))
+                                }
+                                .padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Outlined.Backup, null, tint = MaterialTheme.colorScheme.primary)
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(strings.backupNow, style = MaterialTheme.typography.bodyLarge)
                         }
                     }
                 }
             }
-            
-            Spacer(modifier = Modifier.height(16.dp))
+            item {
+                OutlinedButton(
+                    onClick = { showLogoutDialog = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("account_logout_button")
+                ) {
+                    Text(strings.logout, color = MaterialTheme.colorScheme.error)
+                }
+            }
         }
     }
-}
 
-@Composable
-fun AccountSettingsScreen(navHostController: NavHostController) {
-    SubSettingsScreen(
-        title = "Account",
-        items = listOf(
-            SettingsItem(
-                icon = R.drawable.outline_phone_24,
-                title = "Phone number",
-                onClick = { /* TODO */ }
-            ),
-            SettingsItem(
-                icon = R.drawable.outline_security_24,
-                title = "Security",
-                onClick = { /* TODO */ }
-            ),
-            SettingsItem(
-                icon = R.drawable.outline_key_24,
-                title = "Two-step verification",
-                onClick = { /* TODO */ }
-            ),
-            SettingsItem(
-                icon = R.drawable.outline_phone_24,
-                title = "Change number",
-                onClick = { /* TODO */ }
-            ),
-            SettingsItem(
-                icon = R.drawable.outline_file_download_24,
-                title = "Request account info",
-                onClick = { /* TODO */ }
-            ),
-            SettingsItem(
-                icon = R.drawable.baseline_stop_24,
-                title = "Delete my account",
-                onClick = { /* TODO */ },
-                isDestructive = true
-            )
-        ),
-        navHostController = navHostController
-    )
-}
-
-@Composable
-fun PrivacySettingsScreen(navHostController: NavHostController) {
-    SubSettingsScreen(
-        title = "Privacy",
-        items = listOf(
-            SettingsItem(
-                icon = R.drawable.outline_visibility_24,
-                title = "Last seen & online",
-                onClick = { /* TODO */ }
-            ),
-            SettingsItem(
-                icon = R.drawable.outline_image_24,
-                title = "Profile photo",
-                onClick = { /* TODO */ }
-            ),
-            SettingsItem(
-                icon = R.drawable.outline_account_circle_24,
-                title = "About",
-                onClick = { /* TODO */ }
-            ),
-            SettingsItem(
-                icon = R.drawable.outline_verified_user_24,
-                title = "Status",
-                onClick = { /* TODO */ }
-            ),
-            SettingsItem(
-                icon = R.drawable.outline_verified_user_24,
-                title = "Read receipts",
-                onClick = { /* TODO */ }
-            ),
-            SettingsItem(
-                icon = R.drawable.baseline_groups_24,
-                title = "Groups",
-                onClick = { /* TODO */ }
-            ),
-            SettingsItem(
-                icon = R.drawable.outline_network_cell_24,
-                title = "Live location",
-                onClick = { /* TODO */ }
-            ),
-            SettingsItem(
-                icon = R.drawable.outline_phone_24,
-                title = "Calls",
-                onClick = { /* TODO */ }
-            ),
-            SettingsItem(
-                icon = R.drawable.outline_lock_24,
-                title = "Blocked contacts",
-                onClick = { /* TODO */ }
-            ),
-            SettingsItem(
-                icon = R.drawable.outline_security_24,
-                title = "Fingerprint lock",
-                onClick = { /* TODO */ }
-            )
-        ),
-        navHostController = navHostController
-    )
-}
-
-@Composable
-fun ChatsSettingsScreen(navHostController: NavHostController) {
-    var showThemeDialog by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-    val themeViewModel: com.example.whatsapp.presentation.viewmodels.ThemeViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
-    val isDarkMode by themeViewModel.isDarkMode.collectAsState()
-    var selectedTheme by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(if (isDarkMode) "Dark" else "Light") }
-    
-    androidx.compose.runtime.LaunchedEffect(isDarkMode) {
-        selectedTheme = if (isDarkMode) "Dark" else "Light"
-    }
-    
-    SubSettingsScreen(
-        title = "Chats",
-        items = listOf(
-            SettingsItem(
-                icon = R.drawable.outline_light_mode_24,
-                title = "Theme",
-                onClick = { showThemeDialog = true }
-            ),
-            SettingsItem(
-                icon = R.drawable.outline_image_24,
-                title = "Wallpaper",
-                onClick = { /* TODO */ }
-            ),
-            SettingsItem(
-                icon = R.drawable.baseline_history_24,
-                title = "Chat history",
-                onClick = { /* TODO */ }
-            ),
-            SettingsItem(
-                icon = R.drawable.outline_backup_24,
-                title = "Chat backup",
-                onClick = { /* TODO */ }
-            ),
-            SettingsItem(
-                icon = R.drawable.outline_file_download_24,
-                title = "Chat transfer",
-                onClick = { /* TODO */ }
-            ),
-            SettingsItem(
-                icon = R.drawable.baseline_tune_24,
-                title = "Font size",
-                onClick = { /* TODO */ }
-            )
-        ),
-        navHostController = navHostController
-    )
-    
-    // Theme Dialog
-    if (showThemeDialog) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { showThemeDialog = false },
-            title = { Text("Theme", fontWeight = FontWeight.Bold) },
+    if (showPinDialog) {
+        var pin by remember { mutableStateOf(snapshot.settings.twoStepPin) }
+        AlertDialog(
+            onDismissRequest = { showPinDialog = false },
+            title = { Text(strings.twoStepPin) },
             text = {
-                Column {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                selectedTheme = "Light"
-                                themeViewModel.setDarkMode(false)
-                                showThemeDialog = false
-                            }
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Light Mode", modifier = Modifier.weight(1f), fontSize = 16.sp)
-                        androidx.compose.material3.RadioButton(
-                            selected = selectedTheme == "Light",
-                            onClick = {
-                                selectedTheme = "Light"
-                                themeViewModel.setDarkMode(false)
-                                showThemeDialog = false
-                            },
-                            colors = androidx.compose.material3.RadioButtonDefaults.colors(
-                                selectedColor = colorResource(R.color.light_green)
-                            )
-                        )
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                selectedTheme = "Dark"
-                                themeViewModel.setDarkMode(true)
-                                showThemeDialog = false
-                            }
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Dark Mode", modifier = Modifier.weight(1f), fontSize = 16.sp)
-                        androidx.compose.material3.RadioButton(
-                            selected = selectedTheme == "Dark",
-                            onClick = {
-                                selectedTheme = "Dark"
-                                themeViewModel.setDarkMode(true)
-                                showThemeDialog = false
-                            },
-                            colors = androidx.compose.material3.RadioButtonDefaults.colors(
-                                selectedColor = colorResource(R.color.light_green)
-                            )
-                        )
-                    }
-                }
+                OutlinedTextField(
+                    value = pin,
+                    onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) pin = it },
+                    label = { Text(strings.enterPinPrompt) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
             },
             confirmButton = {
-                androidx.compose.material3.TextButton(onClick = { showThemeDialog = false }) {
-                    Text("Close")
-                }
+                Button(onClick = {
+                    platformViewModel.setTwoStepPin(pin)
+                    showPinDialog = false
+                    Toast.makeText(context, strings.done, Toast.LENGTH_SHORT).show()
+                }) { Text(strings.save) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPinDialog = false }) { Text(strings.cancel) }
+            }
+        )
+    }
+
+    if (showLogoutDialog) {
+        AlertDialog(
+            onDismissRequest = { showLogoutDialog = false },
+            title = { Text(strings.logout) },
+            text = { Text(strings.confirm) },
+            confirmButton = {
+                Button(onClick = {
+                    showLogoutDialog = false
+                    authViewModel.signOut(context)
+                    navHostController.navigate(Routes.WelcomeScreen.route) {
+                        popUpTo(0) { inclusive = true }
+                    }
+                }) { Text(strings.logout) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLogoutDialog = false }) { Text(strings.cancel) }
             }
         )
     }
 }
 
 @Composable
-fun NotificationsSettingsScreen(navHostController: NavHostController) {
-    SubSettingsScreen(
-        title = "Notifications",
-        items = listOf(
-            SettingsItem(
-                icon = R.drawable.baseline_notifications_none_24,
-                title = "Message notifications",
-                onClick = { /* TODO */ }
-            ),
-            SettingsItem(
-                icon = R.drawable.baseline_notifications_none_24,
-                title = "Group notifications",
-                onClick = { /* TODO */ }
-            ),
-            SettingsItem(
-                icon = R.drawable.outline_phone_24,
-                title = "Call notifications",
-                onClick = { /* TODO */ }
-            ),
-            SettingsItem(
-                icon = R.drawable.baseline_volume_up_24,
-                title = "Notification tone",
-                onClick = { /* TODO */ }
-            ),
-            SettingsItem(
-                icon = R.drawable.baseline_vibration_24,
-                title = "Vibration",
-                onClick = { /* TODO */ }
-            ),
-            SettingsItem(
-                icon = R.drawable.baseline_notifications_none_24,
-                title = "Popup notification",
-                onClick = { /* TODO */ }
-            )
-        ),
-        navHostController = navHostController
-    )
+fun PrivacySettingsScreen(
+    navHostController: NavHostController,
+    platformViewModel: PlatformViewModel
+) {
+    val strings = LocalAppStrings.current
+    val context = LocalContext.current
+    val snapshot by platformViewModel.snapshot.collectAsStateWithLifecycle()
+    val settings = snapshot.settings
+    var showAppLockPinDialog by remember { mutableStateOf(false) }
+
+    SubSettingsShell(strings.privacy, navHostController) { padding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 680.dp),
+            contentPadding = padding,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = RoundedCornerShape(18.dp)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        SettingSwitchTile(
+                            title = strings.readReceipts,
+                            checked = settings.readReceipts,
+                            tag = "privacy_read_receipts",
+                            onCheckedChange = { platformViewModel.updateSettings { s -> s.copy(readReceipts = it) } }
+                        )
+                        HorizontalDivider()
+                        SettingSwitchTile(
+                            title = strings.silenceUnknown,
+                            checked = settings.silenceUnknownCallers,
+                            tag = "privacy_silence_unknown",
+                            onCheckedChange = {
+                                platformViewModel.updateSettings { s -> s.copy(silenceUnknownCallers = it) }
+                            }
+                        )
+                        HorizontalDivider()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showAppLockPinDialog = true }
+                                .padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(strings.lockChat, style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                text = "PIN ••••",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                Text(
+                    text = strings.blockedContacts,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+            }
+
+            if (snapshot.blocked.isEmpty()) {
+                item {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(Icons.Outlined.Block, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(strings.noBlockedContacts, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            } else {
+                items(snapshot.blocked, key = { it.id }) { contact ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(contact.name, style = MaterialTheme.typography.bodyLarge)
+                            TextButton(onClick = { platformViewModel.unblockContact(contact.id) }) {
+                                Text(strings.unlockChat)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showAppLockPinDialog) {
+        var newPin by remember { mutableStateOf(settings.appLockPin) }
+        AlertDialog(
+            onDismissRequest = { showAppLockPinDialog = false },
+            title = { Text(strings.enterPinPrompt) },
+            text = {
+                OutlinedTextField(
+                    value = newPin,
+                    onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) newPin = it },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = newPin.length >= 4,
+                    onClick = {
+                        platformViewModel.setAppLockPin(newPin)
+                        showAppLockPinDialog = false
+                        Toast.makeText(context, strings.done, Toast.LENGTH_SHORT).show()
+                    }
+                ) { Text(strings.save) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAppLockPinDialog = false }) { Text(strings.cancel) }
+            }
+        )
+    }
 }
 
 @Composable
-fun StorageSettingsScreen(navHostController: NavHostController) {
-    SubSettingsScreen(
-        title = "Storage and Data",
-        items = listOf(
-            SettingsItem(
-                icon = R.drawable.outline_storage_24,
-                title = "Storage usage",
-                onClick = { /* TODO */ }
-            ),
-            SettingsItem(
-                icon = R.drawable.outline_storage_24,
-                title = "Manage storage",
-                onClick = { /* TODO */ }
-            ),
-            SettingsItem(
-                icon = R.drawable.baseline_data_usage_24,
-                title = "Network usage",
-                onClick = { /* TODO */ }
-            ),
-            SettingsItem(
-                icon = R.drawable.outline_file_download_24,
-                title = "Media auto-download",
-                onClick = { /* TODO */ }
-            ),
-            SettingsItem(
-                icon = R.drawable.outline_image_24,
-                title = "Media upload quality",
-                onClick = { /* TODO */ }
-            )
-        ),
-        navHostController = navHostController
-    )
+fun ChatsSettingsScreen(
+    navHostController: NavHostController,
+    platformViewModel: PlatformViewModel
+) {
+    val strings = LocalAppStrings.current
+    val context = LocalContext.current
+    val snapshot by platformViewModel.snapshot.collectAsStateWithLifecycle()
+    val settings = snapshot.settings
+
+    SubSettingsShell(strings.chatsSettings, navHostController) { padding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 680.dp),
+            contentPadding = padding,
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Theme Mode
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = RoundedCornerShape(18.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(strings.theme, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(
+                                ThemeMode.LIGHT to strings.themeLight,
+                                ThemeMode.DARK to strings.themeDark,
+                                ThemeMode.SYSTEM to strings.themeSystem
+                            ).forEach { (mode, label) ->
+                                FilterChip(
+                                    selected = settings.themeMode == mode,
+                                    onClick = { platformViewModel.setThemeMode(mode) },
+                                    label = { Text(label, maxLines = 1) },
+                                    modifier = Modifier.testTag("theme_chip_${mode.name.lowercase()}")
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Font Scale
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = RoundedCornerShape(18.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(strings.fontSize, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(
+                                AppFontScale.SMALL to strings.fontSmall,
+                                AppFontScale.NORMAL to strings.fontNormal,
+                                AppFontScale.LARGE to strings.fontLarge
+                            ).forEach { (scale, label) ->
+                                FilterChip(
+                                    selected = settings.fontScale == scale,
+                                    onClick = { platformViewModel.setFontScale(scale) },
+                                    label = { Text(label) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Wallpapers
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = RoundedCornerShape(18.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(strings.wallpaper, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        ChatWallpaper.entries.chunked(3).forEach { rowItems ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                rowItems.forEach { wp ->
+                                    FilterChip(
+                                        selected = settings.wallpaper == wp,
+                                        onClick = { platformViewModel.setWallpaper(wp) },
+                                        label = { Text(wp.label) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Backup & Restore
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = RoundedCornerShape(18.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (settings.lastBackupAt > 0L) {
+                            Text(
+                                text = "${strings.backupExported}: ${formatClockTime(settings.lastBackupAt)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    platformViewModel.exportBackup()
+                                    Toast.makeText(context, strings.backupExported, Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Outlined.Backup, null)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(strings.backupNow, maxLines = 1)
+                            }
+                            FilledTonalButton(
+                                onClick = {
+                                    val ok = platformViewModel.restoreLatestBackup()
+                                    Toast.makeText(context, if (ok) strings.done else strings.retry, Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Outlined.Restore, null)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(strings.retry, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
-fun HelpSettingsScreen(navHostController: NavHostController) {
-    SubSettingsScreen(
-        title = "Help",
-        items = listOf(
-            SettingsItem(
-                icon = R.drawable.baseline_help_outline_24,
-                title = "Help center",
-                onClick = { /* TODO */ }
-            ),
-            SettingsItem(
-                icon = R.drawable.outline_account_circle_24,
-                title = "Contact us",
-                onClick = { /* TODO */ }
-            ),
-            SettingsItem(
-                icon = R.drawable.outline_verified_user_24,
-                title = "Terms and Privacy Policy",
-                onClick = { /* TODO */ }
-            ),
-            SettingsItem(
-                icon = R.drawable.baseline_info_outline_24,
-                title = "App info",
-                onClick = { /* TODO */ }
-            )
-        ),
-        navHostController = navHostController
-    )
+fun NotificationsSettingsScreen(
+    navHostController: NavHostController,
+    platformViewModel: PlatformViewModel
+) {
+    val strings = LocalAppStrings.current
+    val snapshot by platformViewModel.snapshot.collectAsStateWithLifecycle()
+    val s = snapshot.settings
+
+    SubSettingsShell(strings.notifications, navHostController) { padding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 680.dp),
+            contentPadding = padding
+        ) {
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = RoundedCornerShape(18.dp)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        SettingSwitchTile(
+                            title = strings.navChats,
+                            checked = s.messageNotifications,
+                            tag = "notif_messages",
+                            onCheckedChange = { platformViewModel.updateSettings { c -> c.copy(messageNotifications = it) } }
+                        )
+                        HorizontalDivider()
+                        SettingSwitchTile(
+                            title = strings.filterGroups,
+                            checked = s.groupNotifications,
+                            tag = "notif_groups",
+                            onCheckedChange = { platformViewModel.updateSettings { c -> c.copy(groupNotifications = it) } }
+                        )
+                        HorizontalDivider()
+                        SettingSwitchTile(
+                            title = strings.navCalls,
+                            checked = s.callNotifications,
+                            tag = "notif_calls",
+                            onCheckedChange = { platformViewModel.updateSettings { c -> c.copy(callNotifications = it) } }
+                        )
+                        HorizontalDivider()
+                        SettingSwitchTile(
+                            title = strings.react,
+                            checked = s.reactionNotifications,
+                            tag = "notif_reactions",
+                            onCheckedChange = { platformViewModel.updateSettings { c -> c.copy(reactionNotifications = it) } }
+                        )
+                        HorizontalDivider()
+                        SettingSwitchTile(
+                            title = strings.enabled,
+                            checked = s.vibrationEnabled,
+                            tag = "notif_vibration",
+                            onCheckedChange = { platformViewModel.updateSettings { c -> c.copy(vibrationEnabled = it) } }
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
-fun InviteSettingsScreen(navHostController: NavHostController) {
-    SubSettingsScreen(
-        title = "Invite a Friend",
-        items = listOf(
-            SettingsItem(
-                icon = R.drawable.outline_share_24,
-                title = "Share WhatsApp link",
-                onClick = { /* TODO */ }
-            ),
-            SettingsItem(
-                icon = R.drawable.baseline_phone_iphone_24,
-                title = "Invite via SMS",
-                onClick = { /* TODO */ }
-            ),
-            SettingsItem(
-                icon = R.drawable.outline_account_circle_24,
-                title = "Invite via Email",
-                onClick = { /* TODO */ }
-            ),
-            SettingsItem(
-                icon = R.drawable.outline_share_24,
-                title = "Invite via Other Apps",
-                onClick = { /* TODO */ }
-            )
-        ),
-        navHostController = navHostController
-    )
+fun StorageSettingsScreen(
+    navHostController: NavHostController,
+    platformViewModel: PlatformViewModel
+) {
+    val strings = LocalAppStrings.current
+    val context = LocalContext.current
+    val snapshot by platformViewModel.snapshot.collectAsStateWithLifecycle()
+    var bytes by remember { mutableLongStateOf(platformViewModel.getStorageBytes()) }
+    val kb = (bytes / 1024.0).coerceAtLeast(0.0)
+
+    SubSettingsShell(strings.storageAndData, navHostController) { padding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 680.dp),
+            contentPadding = padding,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = RoundedCornerShape(18.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "${strings.storageAndData}: ${"%.1f".format(kb)} KB",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        SettingSwitchTile(
+                            title = "HD Media Upload",
+                            checked = snapshot.settings.hdMediaUpload,
+                            tag = "storage_hd_media",
+                            onCheckedChange = { platformViewModel.updateSettings { s -> s.copy(hdMediaUpload = it) } }
+                        )
+                        Button(
+                            onClick = {
+                                bytes = platformViewModel.clearCache()
+                                Toast.makeText(context, strings.cacheCleared, Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("storage_clear_cache_button")
+                        ) {
+                            Icon(Icons.Outlined.DeleteOutline, null)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(strings.clearCache)
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
-fun AccountCenterSettingsScreen(navHostController: NavHostController) {
-    SubSettingsScreen(
-        title = "Account Center",
-        items = listOf(
-            SettingsItem(
-                icon = R.drawable.outline_account_circle_24,
-                title = "Connected accounts",
-                onClick = { /* TODO */ }
-            ),
-            SettingsItem(
-                icon = R.drawable.outline_account_circle_24,
-                title = "Profile information",
-                onClick = { /* TODO */ }
-            ),
-            SettingsItem(
-                icon = R.drawable.outline_key_24,
-                title = "Password & security",
-                onClick = { /* TODO */ }
-            ),
-            SettingsItem(
-                icon = R.drawable.baseline_tune_24,
-                title = "Ad preferences",
-                onClick = { /* TODO */ }
-            )
-        ),
-        navHostController = navHostController
-    )
+fun HelpSettingsScreen(
+    navHostController: NavHostController,
+    platformViewModel: PlatformViewModel
+) {
+    val strings = LocalAppStrings.current
+    val context = LocalContext.current
+    var showReportDialog by remember { mutableStateOf(false) }
+
+    SubSettingsShell(strings.helpAndSupport, navHostController) { padding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 680.dp),
+            contentPadding = padding,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = RoundedCornerShape(18.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(Icons.Outlined.Info, null, tint = MaterialTheme.colorScheme.primary)
+                            Text(strings.helpAndSupport, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        }
+                        Text(
+                            text = strings.securityNotice,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = strings.webrtcNotice,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FilledTonalButton(
+                            onClick = { showReportDialog = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Outlined.Flag, null)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(strings.report)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showReportDialog) {
+        var reason by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showReportDialog = false },
+            title = { Text(strings.report) },
+            text = {
+                OutlinedTextField(
+                    value = reason,
+                    onValueChange = { reason = it },
+                    label = { Text(strings.report) },
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = reason.isNotBlank(),
+                    onClick = {
+                        platformViewModel.submitReport("app", "feedback", reason)
+                        showReportDialog = false
+                        Toast.makeText(context, strings.done, Toast.LENGTH_SHORT).show()
+                    }
+                ) { Text(strings.send) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showReportDialog = false }) { Text(strings.cancel) }
+            }
+        )
+    }
 }
 
+@Composable
+fun InviteSettingsScreen(
+    navHostController: NavHostController,
+    platformViewModel: PlatformViewModel
+) {
+    val strings = LocalAppStrings.current
+    val context = LocalContext.current
+    SubSettingsShell(strings.inviteFriend, navHostController) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 680.dp)
+                .padding(padding),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Button(
+                onClick = {
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, "Join me on Digital Chat!")
+                    }
+                    context.startActivity(Intent.createChooser(shareIntent, strings.inviteFriend))
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Outlined.Share, null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(strings.share)
+            }
+        }
+    }
+}
+
+@Composable
+fun AccountCenterSettingsScreen(
+    navHostController: NavHostController,
+    platformViewModel: PlatformViewModel
+) {
+    val strings = LocalAppStrings.current
+    val snapshot by platformViewModel.snapshot.collectAsStateWithLifecycle()
+    SubSettingsShell(strings.accountCenter, navHostController) { padding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 680.dp),
+            contentPadding = padding,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = RoundedCornerShape(18.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(strings.accountCenter, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text("${strings.navChats}: ${snapshot.chats.size}")
+                        Text("${strings.filterGroups}: ${snapshot.groups.size}")
+                        Text("${strings.communitiesTitle}: ${snapshot.communities.size}")
+                        Text("${strings.channels}: ${snapshot.channels.size}")
+                        Text("${strings.navCalls}: ${snapshot.calls.size}")
+                    }
+                }
+            }
+        }
+    }
+}

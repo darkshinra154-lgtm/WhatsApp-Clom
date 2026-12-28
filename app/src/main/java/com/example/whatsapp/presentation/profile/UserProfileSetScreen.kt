@@ -54,6 +54,13 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.example.whatsapp.R
 import coil.compose.rememberAsyncImagePainter
@@ -72,31 +79,47 @@ fun userProfilesetScreen(
 ) {
     var name by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("") }
+    var optionalPhone by remember { mutableStateOf("") }
     var profileImageUri by remember { mutableStateOf<Uri?>(null) }
     var bitmapImage by remember { mutableStateOf<Bitmap?>(null) }
     var isEditing by remember { mutableStateOf(isSetupMode) } // In setup mode, always editing
 
-    val firebaseAuth = Firebase.auth
-    val phoneNumber = firebaseAuth.currentUser?.phoneNumber ?: ""
-    val userid = firebaseAuth.currentUser?.uid ?: ""
     val context = LocalContext.current
+    val firebaseAuth = Firebase.auth
+    val currentUser = firebaseAuth.currentUser
+    val verifiedPhoneNumber = currentUser?.phoneNumber ?: ""
+    val userEmail = currentUser?.email ?: ""
+    val userid = currentUser?.uid ?: ""
+    val sharedPrefs = remember(context) {
+        context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
+    }
+    val isGuestMode = userid.isEmpty() && sharedPrefs.getBoolean("isGuestMode", false)
 
-    // Load existing profile data when in edit mode (not setup mode)
-    LaunchedEffect(userid, isSetupMode) {
-        if (!isSetupMode && userid.isNotEmpty()) {
-            phoneAuthViewModel.getUserProfile(userid) { userProfile ->
-                if (userProfile != null) {
-                    name = userProfile.name ?: ""
-                    status = userProfile.status ?: ""
-                    // Load profile image if exists
-                    userProfile.profileImage?.let { base64Image ->
-                        val bitmap = phoneAuthViewModel.base64ToBitmap(base64Image)
-                        if (bitmap != null) {
-                            bitmapImage = bitmap
+    // Load existing profile data when in edit mode or guest mode
+    LaunchedEffect(userid, isSetupMode, isGuestMode) {
+        if (userid.isNotEmpty()) {
+            if (verifiedPhoneNumber.isNotEmpty() && optionalPhone.isEmpty()) {
+                optionalPhone = verifiedPhoneNumber
+            }
+            if (!isSetupMode) {
+                phoneAuthViewModel.getUserProfile(userid) { userProfile ->
+                    if (userProfile != null) {
+                        name = userProfile.name
+                        status = userProfile.status
+                        optionalPhone = userProfile.phoneNumber.ifEmpty { verifiedPhoneNumber }
+                        userProfile.profileImage?.let { base64Image ->
+                            val bitmap = phoneAuthViewModel.base64ToBitmap(base64Image)
+                            if (bitmap != null) {
+                                bitmapImage = bitmap
+                            }
                         }
                     }
                 }
             }
+        } else if (isGuestMode) {
+            name = sharedPrefs.getString("guestName", "") ?: ""
+            status = sharedPrefs.getString("guestStatus", "") ?: ""
+            optionalPhone = sharedPrefs.getString("guestPhone", "") ?: ""
         }
     }
 
@@ -116,15 +139,19 @@ fun userProfilesetScreen(
         }
     )
 
+    val colorScheme = MaterialTheme.colorScheme
+
     Scaffold(
+        containerColor = colorScheme.background,
         topBar = {
             if (!isSetupMode) {
                 // Only show top bar in edit mode (not setup mode)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color.White)
-                        .padding(top = 30.dp, bottom = 8.dp, start = 16.dp, end = 16.dp),
+                        .background(colorScheme.surface)
+                        .statusBarsPadding()
+                        .padding(vertical = 8.dp, horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(onClick = { navHostController.popBackStack() }) {
@@ -139,7 +166,7 @@ fun userProfilesetScreen(
                         text = "Profile",
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.Black
+                        color = colorScheme.onSurface
                     )
                     Spacer(modifier = Modifier.weight(1f))
                     if (!isEditing) {
@@ -158,8 +185,10 @@ fun userProfilesetScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
+                .navigationBarsPadding()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
-                .background(Color.White)
+                .background(colorScheme.background)
                 .padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -172,13 +201,13 @@ fun userProfilesetScreen(
                     text = "Profile Setup",
                     fontSize = 24.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.Black
+                    color = colorScheme.onBackground
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = "Please provide your information to get started",
                     fontSize = 14.sp,
-                    color = Color.Gray,
+                    color = colorScheme.onSurfaceVariant,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(24.dp))
@@ -223,11 +252,19 @@ fun userProfilesetScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            Text(
-                text = phoneNumber,
-                fontSize = 16.sp,
-                color = Color.Gray
-            )
+            val accountIdentityLabel = when {
+                userEmail.isNotEmpty() -> userEmail
+                verifiedPhoneNumber.isNotEmpty() -> verifiedPhoneNumber
+                isGuestMode -> stringResource(R.string.profile_guest_badge)
+                else -> ""
+            }
+            if (accountIdentityLabel.isNotEmpty()) {
+                Text(
+                    text = accountIdentityLabel,
+                    fontSize = 16.sp,
+                    color = colorScheme.onSurfaceVariant
+                )
+            }
 
             Spacer(modifier = Modifier.height(24.dp))
 
@@ -239,10 +276,29 @@ fun userProfilesetScreen(
                 modifier = Modifier.fillMaxWidth(),
                 enabled = isEditing || isSetupMode,
                 colors = TextFieldDefaults.colors(
-                    unfocusedContainerColor = if (isEditing || isSetupMode) Color.White else Color(0xFFF5F5F5),
-                    focusedContainerColor = Color.White,
+                    unfocusedContainerColor = if (isEditing || isSetupMode) colorScheme.surface else colorScheme.surfaceVariant,
+                    focusedContainerColor = colorScheme.surface,
                     focusedIndicatorColor = colorResource(R.color.light_green),
-                    unfocusedIndicatorColor = if (isEditing || isSetupMode) Color.Gray else Color.Transparent
+                    unfocusedIndicatorColor = if (isEditing || isSetupMode) colorScheme.onSurfaceVariant else Color.Transparent
+                )
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Optional Phone Number Field
+            TextField(
+                value = optionalPhone,
+                onValueChange = { optionalPhone = it },
+                label = { Text(stringResource(R.string.profile_phone_optional_label)) },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = (isEditing || isSetupMode) && verifiedPhoneNumber.isEmpty(),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                colors = TextFieldDefaults.colors(
+                    unfocusedContainerColor = if ((isEditing || isSetupMode) && verifiedPhoneNumber.isEmpty()) colorScheme.surface else colorScheme.surfaceVariant,
+                    focusedContainerColor = colorScheme.surface,
+                    focusedIndicatorColor = colorResource(R.color.light_green),
+                    unfocusedIndicatorColor = if ((isEditing || isSetupMode) && verifiedPhoneNumber.isEmpty()) colorScheme.onSurfaceVariant else Color.Transparent
                 )
             )
 
@@ -256,10 +312,10 @@ fun userProfilesetScreen(
                 modifier = Modifier.fillMaxWidth(),
                 enabled = isEditing || isSetupMode,
                 colors = TextFieldDefaults.colors(
-                    unfocusedContainerColor = if (isEditing || isSetupMode) Color.White else Color(0xFFF5F5F5),
-                    focusedContainerColor = Color.White,
+                    unfocusedContainerColor = if (isEditing || isSetupMode) colorScheme.surface else colorScheme.surfaceVariant,
+                    focusedContainerColor = colorScheme.surface,
                     focusedIndicatorColor = colorResource(R.color.light_green),
-                    unfocusedIndicatorColor = if (isEditing || isSetupMode) Color.Gray else Color.Transparent
+                    unfocusedIndicatorColor = if (isEditing || isSetupMode) colorScheme.onSurfaceVariant else Color.Transparent
                 )
             )
 
@@ -270,7 +326,22 @@ fun userProfilesetScreen(
                 Button(
                     onClick = {
                         if (name.isNotBlank()) {
-                            phoneAuthViewModel.saveUserProfile(userid, name, status, bitmapImage)
+                            if (userid.isNotEmpty()) {
+                                phoneAuthViewModel.saveUserProfile(
+                                    userId = userid,
+                                    name = name,
+                                    status = status,
+                                    profileImage = bitmapImage,
+                                    phoneNumber = optionalPhone,
+                                    email = userEmail
+                                )
+                            } else if (isGuestMode) {
+                                sharedPrefs.edit()
+                                    .putString("guestName", name.trim())
+                                    .putString("guestStatus", status.trim())
+                                    .putString("guestPhone", optionalPhone.trim())
+                                    .apply()
+                            }
                             if (isSetupMode) {
                                 // Navigate to Home screen after setup
                                 navHostController.navigate(Routes.HomeScreen.route) {

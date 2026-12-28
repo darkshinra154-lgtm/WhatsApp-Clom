@@ -1,3 +1,26 @@
 <resources>
-    <string name="app_name">WhatsApp</string>
+    <string name="app_name">Digital Chat</string>
+    <string name="auth_title">Welcome to Digital Chat</string>
+    <string name="auth_subtitle">Choose how to continue. Phone number is optional.</string>
+    <string name="auth_tab_email">Email</string>
+    <string name="auth_tab_phone">Phone (Optional)</string>
+    <string name="auth_mode_sign_in">Sign In</string>
+    <string name="auth_mode_sign_up">Create Account</string>
+    <string name="auth_email_label">Email address</string>
+    <string name="auth_password_label">Password</string>
+    <string name="auth_confirm_password_label">Confirm password</string>
+    <string name="auth_forgot_password">Forgot password?</string>
+    <string name="auth_phone_hint">Verify with SMS code (optional)</string>
+    <string name="auth_country_code_label">Code</string>
+    <string name="auth_phone_number_label">Phone number</string>
+    <string name="auth_send_otp">Send OTP</string>
+    <string name="auth_enter_otp">Enter Verification Code</string>
+    <string name="auth_verify_otp">Verify OTP</string>
+    <string name="auth_change_number">Change number</string>
+    <string name="auth_or_divider">OR</string>
+    <string name="auth_continue_guest">Continue as Guest</string>
+    <string name="auth_guest_note">Use Digital Chat locally without an email or phone number.</string>
+    <string name="auth_reset_sent">Password reset email sent. Check your inbox.</string>
+    <string name="profile_phone_optional_label">Phone number (optional)</string>
+    <string name="profile_guest_badge">Guest mode</string>
 </resources>

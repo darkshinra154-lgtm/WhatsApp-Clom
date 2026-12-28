@@ -1,0 +1,26 @@
+<resources>
+    <string name="app_name">ديجيتال شات</string>
+    <string name="auth_title">مرحبًا بك في ديجيتال شات</string>
+    <string name="auth_subtitle">اختر طريقة المتابعة المناسبة. رقم الهاتف اختياري.</string>
+    <string name="auth_tab_email">البريد الإلكتروني</string>
+    <string name="auth_tab_phone">الهاتف (اختياري)</string>
+    <string name="auth_mode_sign_in">تسجيل الدخول</string>
+    <string name="auth_mode_sign_up">إنشاء حساب</string>
+    <string name="auth_email_label">البريد الإلكتروني</string>
+    <string name="auth_password_label">كلمة المرور</string>
+    <string name="auth_confirm_password_label">تأكيد كلمة المرور</string>
+    <string name="auth_forgot_password">نسيت كلمة المرور؟</string>
+    <string name="auth_phone_hint">التحقق عبر رسالة SMS (اختياري)</string>
+    <string name="auth_country_code_label">الرمز</string>
+    <string name="auth_phone_number_label">رقم الهاتف</string>
+    <string name="auth_send_otp">إرسال الرمز</string>
+    <string name="auth_enter_otp">أدخل رمز التحقق</string>
+    <string name="auth_verify_otp">تأكيد الرمز</string>
+    <string name="auth_change_number">تغيير الرقم</string>
+    <string name="auth_or_divider">أو</string>
+    <string name="auth_continue_guest">المتابعة كضيف</string>
+    <string name="auth_guest_note">استخدم ديجيتال شات محليًا دون بريد أو رقم هاتف.</string>
+    <string name="auth_reset_sent">تم إرسال رابط استعادة كلمة المرور إلى بريدك.</string>
+    <string name="profile_phone_optional_label">رقم الهاتف (اختياري)</string>
+    <string name="profile_guest_badge">وضع الضيف</string>
+</resources>

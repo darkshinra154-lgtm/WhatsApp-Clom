@@ -1,0 +1,16 @@
+{
+  "name": "digital-chat-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Production-ready Node.js REST & real-time signaling backend for Digital Chat (ديجيتال شات)",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test test/api.test.js",
+    "check": "node --check src/server.js src/config.js src/auth.js src/store.js src/validation.js src/realtime.js src/routes.js"
+  }
+}

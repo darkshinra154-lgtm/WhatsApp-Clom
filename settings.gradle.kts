@@ -19,6 +19,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Whatsapp"
+rootProject.name = "Digital Chat"
 include(":app")
  

@@ -259,37 +259,8 @@ class BaseViewModel @Inject constructor() : ViewModel() {
     private val _chatList = MutableStateFlow<List<ChatListModel>>(emptyList())
     val chatList = _chatList.asStateFlow()
     
-    // Hardcoded demo chats that always show (not dependent on Firebase)
-    private val demoChats = listOf(
-        ChatListModel(
-            name = "Muhammad Ahmad",
-            phoneNumber = "+1234567890",
-            userId = null,
-            message = "Hey! How are you?",
-            time = "10:30 AM"
-        ),
-        ChatListModel(
-            name = "Muhammad Harib",
-            phoneNumber = "+1234567891",
-            userId = null,
-            message = "See you tomorrow!",
-            time = "Yesterday"
-        ),
-        ChatListModel(
-            name = "Taimoor Arshad",
-            phoneNumber = "+1234567892",
-            userId = null,
-            message = "Thanks for the help!",
-            time = "2 days ago"
-        ),
-        ChatListModel(
-            name = "Abdus Salam",
-            phoneNumber = "+1234567893",
-            userId = null,
-            message = "Can we meet today?",
-            time = "3 days ago"
-        )
-    )
+    // No pre-seeded demo chats — only real user/synced chats are displayed
+    private val demoChats: List<ChatListModel> = emptyList()
     
     // Helper function to get drawable resource name for a contact (returns drawable name string)
     fun getProfileImageDrawableName(contactName: String?): String {
@@ -314,7 +285,7 @@ class BaseViewModel @Inject constructor() : ViewModel() {
 
 
     private fun loadChatData() {
-        val currentUserId = FirebaseAuth.getInstance().currentUser?.uid
+        val currentUserId = runCatching { FirebaseAuth.getInstance().currentUser?.uid }.getOrNull()
 
         if (currentUserId != null) {
             Log.d("BaseViewModel", "loadChatData called for userId: $currentUserId")
@@ -535,7 +506,7 @@ class BaseViewModel @Inject constructor() : ViewModel() {
     }
 
 
-    private val dataBaseReference = FirebaseDatabase.getInstance().reference
+    private val dataBaseReference by lazy { FirebaseDatabase.getInstance().reference }
 
     fun sendMessage(senderPhoneNumber: String, receiverPhoneNumber: String, messageText: String) {
         try {
@@ -920,68 +891,8 @@ class BaseViewModel @Inject constructor() : ViewModel() {
     }
 
     fun checkAndPreloadSampleContacts(currentUserId: String) {
-        val chatRef = FirebaseDatabase.getInstance().getReference("chats")
-        
-        // Check if user already has any chats
-        chatRef.orderByChild("userId").equalTo(currentUserId)
-            .addListenerForSingleValueEvent(object : ValueEventListener {
-                override fun onDataChange(snapshot: DataSnapshot) {
-                    // Only add sample contacts if user has no existing chats
-                    if (!snapshot.exists() || snapshot.children.count() == 0) {
-                        preloadSampleContacts(currentUserId)
-                    } else {
-                        Log.d("BaseViewModel", "User already has chats, skipping sample contacts")
-                    }
-                }
-
-                override fun onCancelled(error: DatabaseError) {
-                    Log.e("BaseViewModel", "Error checking existing chats: ${error.message}")
-                    // If check fails, don't add sample contacts to avoid duplicates
-                }
-            })
-    }
-
-    private fun preloadSampleContacts(currentUserId: String) {
-        val sampleContacts = listOf(
-            ChatListModel(
-                name = "Muhammad Ahmad",
-                phoneNumber = "+1234567890",
-                userId = currentUserId,
-                message = "Hey! How are you?",
-                time = "10:30 AM"
-            ),
-            ChatListModel(
-                name = "Muhammad Harib",
-                phoneNumber = "+1234567891",
-                userId = currentUserId,
-                message = "See you tomorrow!",
-                time = "Yesterday"
-            ),
-            ChatListModel(
-                name = "Taimoor Arshad",
-                phoneNumber = "+1234567892",
-                userId = currentUserId,
-                message = "Thanks for the help!",
-                time = "2 days ago"
-            ),
-            ChatListModel(
-                name = "Abdus Salam",
-                phoneNumber = "+1234567893",
-                userId = currentUserId,
-                message = "Can we meet today?",
-                time = "3 days ago"
-            )
-        )
-
-        sampleContacts.forEach { contact ->
-            val chatRef = FirebaseDatabase.getInstance().getReference("chats").push()
-            val chatWithUser = contact.copy(userId = currentUserId)
-            chatRef.setValue(chatWithUser).addOnSuccessListener {
-                Log.d("BaseViewModel", "Sample contact ${contact.name} added successfully")
-            }.addOnFailureListener { exception ->
-                Log.e("BaseViewModel", "Error adding sample contact: ${exception.message}")
-            }
-        }
+        // Digital Chat starts clean with zero demo/sample contacts.
+        Log.d("BaseViewModel", "Sample contact preloading disabled for clean start ($currentUserId)")
     }
 
 }

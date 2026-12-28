@@ -1,5 +1,6 @@
 package com.example.whatsapp.data.ai
 
+import com.example.whatsapp.BuildConfig
 import com.example.whatsapp.models.Message
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -21,9 +22,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
  */
 object GroqApiService {
     
-    // TODO: Replace with your actual Groq API key
-    // Get your free API key from: https://console.groq.com/keys
-    private const val GROQ_API_KEY = "YOUR_GROQ_API_KEY_HERE"
+    private val GROQ_API_KEY: String
+        get() = BuildConfig.GROQ_API_KEY
 
     private const val GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
     // Available Groq models:
@@ -68,6 +68,11 @@ object GroqApiService {
         conversationHistory: List<Pair<String, Message>> = emptyList()
     ): Result<String> = withContext(Dispatchers.IO) {
         try {
+            if (GROQ_API_KEY.isBlank() || GROQ_API_KEY == "your_groq_api_key_here") {
+                return@withContext Result.failure(
+                    Exception("API Error: 401 - GROQ_API_KEY is not configured.")
+                )
+            }
             // Build conversation history for context
             val messages = mutableListOf<GroqMessage>()
             
@@ -117,6 +122,74 @@ object GroqApiService {
                     ?: "I'm sorry, I couldn't generate a response."
                 
                 Result.success(aiMessage)
+            } else {
+                val errorBody = response.body?.string() ?: "Unknown error"
+                Result.failure(Exception("API Error: ${response.code} - $errorBody"))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception("Network error: ${e.message}", e))
+        }
+    }
+
+    suspend fun translateText(
+        text: String,
+        targetLanguageName: String
+    ): Result<String> = withContext(Dispatchers.IO) {
+        sendSinglePrompt(
+            systemPrompt = "You are a precise translator. Translate the user's message naturally into $targetLanguageName. Return ONLY the translated text without quotes, notes, or explanations.",
+            userPrompt = text
+        )
+    }
+
+    suspend fun summarizeMessages(
+        formattedConversation: String,
+        targetLanguageName: String
+    ): Result<String> = withContext(Dispatchers.IO) {
+        sendSinglePrompt(
+            systemPrompt = "Summarize the chat messages below concisely in $targetLanguageName using 2 to 4 short bullet points.",
+            userPrompt = formattedConversation
+        )
+    }
+
+    private suspend fun sendSinglePrompt(
+        systemPrompt: String,
+        userPrompt: String
+    ): Result<String> = withContext(Dispatchers.IO) {
+        try {
+            if (GROQ_API_KEY.isBlank() || GROQ_API_KEY == "your_groq_api_key_here") {
+                return@withContext Result.failure(
+                    Exception("API Error: 401 - GROQ_API_KEY is not configured.")
+                )
+            }
+            val request = GroqRequest(
+                model = MODEL,
+                messages = listOf(
+                    GroqMessage(role = "system", content = systemPrompt),
+                    GroqMessage(role = "user", content = userPrompt)
+                ),
+                temperature = 0.3,
+                max_tokens = 512
+            )
+            val client = OkHttpClient()
+            val json = Json {
+                ignoreUnknownKeys = true
+                encodeDefaults = true
+            }
+            val jsonString = json.encodeToString(GroqRequest.serializer(), request)
+            val requestBody = jsonString.toRequestBody("application/json; charset=utf-8".toMediaType())
+            val httpRequest = Request.Builder()
+                .url(GROQ_API_URL)
+                .addHeader("Authorization", "Bearer $GROQ_API_KEY")
+                .addHeader("Content-Type", "application/json")
+                .post(requestBody)
+                .build()
+            val response = client.newCall(httpRequest).execute()
+            if (response.isSuccessful) {
+                val responseBody = response.body?.string() ?: ""
+                val groqResponse = json.decodeFromString<GroqResponse>(responseBody)
+                val content = groqResponse.choices.firstOrNull()?.message?.content?.trim()
+                if (!content.isNullOrEmpty()) Result.success(content)
+                else Result.failure(Exception("Empty translation response"))
             } else {
                 val errorBody = response.body?.string() ?: "Unknown error"
                 Result.failure(Exception("API Error: ${response.code} - $errorBody"))

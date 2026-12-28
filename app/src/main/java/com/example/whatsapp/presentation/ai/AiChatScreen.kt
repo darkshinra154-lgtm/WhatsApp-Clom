@@ -41,13 +41,21 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.outlined.SentimentSatisfied
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.navigation.NavHostController
 import com.example.whatsapp.R
+import com.example.whatsapp.localization.LocalAppStrings
 import com.example.whatsapp.models.Message
-import com.example.whatsapp.presentation.chatscreen.ChatInputBar
 import com.example.whatsapp.presentation.chatscreen.EmojiPicker
-import com.example.whatsapp.presentation.chatscreen.formatTimestamp
+import com.example.whatsapp.presentation.chatscreen.components.formatClockTime
 
 @Composable
 fun AiChatScreen(
@@ -122,21 +130,62 @@ fun AiChatScreen(
                     }
                 }
                 
-                // Input Bar (reuse from ChatScreen)
-                ChatInputBar(
-                    messageText = messageText,
-                    onMessageTextChange = { messageText = it },
-                    onSendClick = {
-                        if (messageText.isNotBlank()) {
-                            viewModel.sendMessage(messageText)
-                            messageText = ""
+                // Input Bar
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 3.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .imePadding()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        IconButton(onClick = { showEmojiPicker = !showEmojiPicker }) {
+                            Icon(
+                                imageVector = Icons.Outlined.SentimentSatisfied,
+                                contentDescription = "Emoji",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
-                    },
-                    onAttachmentClick = { /* Not needed for AI */ },
-                    onCameraClick = { /* Not needed for AI */ },
-                    onMicClick = { /* Not needed for AI */ },
-                    onEmojiClick = { showEmojiPicker = !showEmojiPicker }
-                )
+                        OutlinedTextField(
+                            value = messageText,
+                            onValueChange = { messageText = it },
+                            placeholder = { Text(LocalAppStrings.current.messageHint) },
+                            maxLines = 4,
+                            shape = RoundedCornerShape(24.dp),
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            enabled = messageText.isNotBlank(),
+                            onClick = {
+                                if (messageText.isNotBlank()) {
+                                    viewModel.sendMessage(messageText)
+                                    messageText = ""
+                                }
+                            },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (messageText.isNotBlank()) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.surfaceVariant
+                                )
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Send,
+                                contentDescription = LocalAppStrings.current.send,
+                                tint = if (messageText.isNotBlank()) MaterialTheme.colorScheme.onPrimary
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
                 
                 // Emoji Picker
                 if (showEmojiPicker) {
@@ -269,7 +318,7 @@ fun AiMessageBubble(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = formatTimestamp(message.timestamp),
+                text = formatClockTime(message.timestamp),
                 color = if (isSentByMe) Color.DarkGray else Color.Gray,
                 fontSize = 11.sp,
                 modifier = Modifier.align(Alignment.End)
