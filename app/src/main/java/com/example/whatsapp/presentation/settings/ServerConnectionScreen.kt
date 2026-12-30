@@ -201,13 +201,31 @@ fun ServerConnectionScreen(
                                 value = serverUrlInput,
                                 onValueChange = { serverUrlInput = it },
                                 label = { Text(urlLabel) },
-                                placeholder = { Text("https://api.yourdomain.com") },
+                                placeholder = { Text(DigitalChatApiClient.DEFAULT_NGROK_FREE_DOMAIN) },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("server_url_input")
                             )
+
+                            OutlinedButton(
+                                onClick = {
+                                    serverUrlInput = DigitalChatApiClient.DEFAULT_NGROK_FREE_DOMAIN
+                                    platformViewModel.updateServerUrl(DigitalChatApiClient.DEFAULT_NGROK_FREE_DOMAIN)
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("server_ngrok_preset_button")
+                            ) {
+                                Text(
+                                    text = if (isArabic)
+                                        "استخدام دومين ngrok المجاني"
+                                    else
+                                        "Use reserved ngrok free domain"
+                                )
+                            }
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -466,9 +484,9 @@ fun ServerConnectionScreen(
                                 )
                                 Text(
                                     text = if (isArabic)
-                                        "خادم Node.js الجاهز للنشر موجود داخل مجلد /backend مع Dockerfile وملف .env.example. ارفعه على Render أو Railway أو Cloud Run أو خادم VPS ثم أدخل رابطه هنا."
+                                        "خادم Node.js داخل مجلد /backend يدعم الآن نفق ngrok المجاني تلقائياً. ضع التوكن الخاص بك في ملف backend/.env تحت المتغير NGROK_AUTHTOKEN وشغّل npm start ليفتح الدومين مباشرة، ويرسل التطبيق ترويسة ngrok-skip-browser-warning تلقائياً."
                                     else
-                                        "The production Node.js backend lives in /backend with a Dockerfile and .env.example. Deploy it to Render, Railway, Cloud Run, or a VPS, then paste its HTTPS URL above.",
+                                        "The Node.js backend in /backend now starts an optional ngrok free-domain tunnel automatically. Add your private NGROK_AUTHTOKEN in backend/.env and run npm start. The app automatically sends the ngrok-skip-browser-warning header on REST and SSE calls.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colorScheme.onSurfaceVariant
                                 )

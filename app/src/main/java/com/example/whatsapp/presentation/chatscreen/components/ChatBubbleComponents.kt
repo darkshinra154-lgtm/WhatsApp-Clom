@@ -47,6 +47,7 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -107,17 +108,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.rememberAsyncImagePainter
 import com.example.whatsapp.localization.LocalAppStrings
+import com.example.whatsapp.models.BubbleStyle
 import com.example.whatsapp.models.ChatWallpaper
 import com.example.whatsapp.models.Message
 import com.example.whatsapp.models.MessageStatus
 import com.example.whatsapp.models.MessageType
-import com.example.whatsapp.ui.theme.IncomingBubbleDark
-import com.example.whatsapp.ui.theme.IncomingBubbleLight
+import com.example.whatsapp.ui.theme.LocalBubblePalette
+import com.example.whatsapp.ui.theme.LocalBubbleStyle
 import com.example.whatsapp.ui.theme.LocalThemePreference
-import com.example.whatsapp.ui.theme.OutgoingBubbleDarkEnd
-import com.example.whatsapp.ui.theme.OutgoingBubbleDarkStart
-import com.example.whatsapp.ui.theme.OutgoingBubbleLightEnd
-import com.example.whatsapp.ui.theme.OutgoingBubbleLightStart
 import com.example.whatsapp.ui.theme.QuoteAccentBlue
 import com.example.whatsapp.ui.theme.QuoteAccentGreen
 import com.example.whatsapp.ui.theme.ReadTickBlue
@@ -357,28 +355,49 @@ fun RichMessageBubble(
         label = "swipe_reply_offset"
     )
 
-    val bubbleShape = remember(isSentByMe, showTail) {
-        TailedBubbleShape(isSentByMe = isSentByMe, showTail = showTail)
-    }
+    val bubblePalette = LocalBubblePalette.current
+    val bubbleStyle = LocalBubbleStyle.current
 
-    val bubbleBrush = remember(isSentByMe, isDark) {
-        if (isSentByMe) {
-            if (isDark) {
-                Brush.linearGradient(listOf(OutgoingBubbleDarkStart, OutgoingBubbleDarkEnd))
-            } else {
-                Brush.linearGradient(listOf(OutgoingBubbleLightStart, OutgoingBubbleLightEnd))
-            }
-        } else {
-            val c = if (isDark) IncomingBubbleDark else IncomingBubbleLight
-            Brush.linearGradient(listOf(c, c))
+    val bubbleShape: Shape = remember(isSentByMe, showTail, bubbleStyle) {
+        when (bubbleStyle) {
+            BubbleStyle.CLASSIC_TAIL -> TailedBubbleShape(isSentByMe = isSentByMe, showTail = showTail)
+            BubbleStyle.GRADIENT -> RoundedCornerShape(
+                topStart = 20.dp,
+                topEnd = 20.dp,
+                bottomStart = if (isSentByMe) 20.dp else 6.dp,
+                bottomEnd = if (isSentByMe) 6.dp else 20.dp
+            )
+            BubbleStyle.GLASS_OUTLINE -> RoundedCornerShape(18.dp)
         }
     }
 
-    val textColor = if (isDark) Color(0xFFECFDF5) else Color(0xFF0B1F19)
-    val metaColor = if (isDark) Color(0xFF94B5A9) else Color(0xFF4F6B62)
+    val bubbleBrush = remember(isSentByMe, bubblePalette, bubbleStyle, isDark) {
+        when {
+            bubbleStyle == BubbleStyle.GLASS_OUTLINE -> {
+                val base = if (isSentByMe) bubblePalette.outgoingStart else bubblePalette.incoming
+                Brush.linearGradient(
+                    listOf(base.copy(alpha = if (isDark) 0.52f else 0.72f), base.copy(alpha = if (isDark) 0.36f else 0.55f))
+                )
+            }
+            isSentByMe -> Brush.linearGradient(listOf(bubblePalette.outgoingStart, bubblePalette.outgoingEnd))
+            else -> Brush.linearGradient(listOf(bubblePalette.incoming, bubblePalette.incoming))
+        }
+    }
+
+    val bubbleBorderColor = remember(bubbleStyle, bubblePalette, isSentByMe, isDark) {
+        if (bubbleStyle == BubbleStyle.GLASS_OUTLINE) {
+            if (isSentByMe) bubblePalette.accent.copy(alpha = 0.6f)
+            else if (isDark) Color.White.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.14f)
+        } else {
+            if (isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.05f)
+        }
+    }
+
+    val textColor = if (isSentByMe) bubblePalette.outgoingText else bubblePalette.incomingText
+    val metaColor = bubblePalette.metaColor
     val alignment = if (isSentByMe) Alignment.End else Alignment.Start
-    val tailPadStart = if (!isSentByMe && showTail) 8.dp else 0.dp
-    val tailPadEnd = if (isSentByMe && showTail) 8.dp else 0.dp
+    val tailPadStart = if (!isSentByMe && showTail && bubbleStyle == BubbleStyle.CLASSIC_TAIL) 8.dp else 0.dp
+    val tailPadEnd = if (isSentByMe && showTail && bubbleStyle == BubbleStyle.CLASSIC_TAIL) 8.dp else 0.dp
 
     val entrance = remember(message.id) { androidx.compose.runtime.mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(message.id) { entrance.value = true }
@@ -448,8 +467,8 @@ fun RichMessageBubble(
                     .clip(bubbleShape)
                     .background(brush = bubbleBrush)
                     .border(
-                        width = 0.5.dp,
-                        color = if (isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.05f),
+                        width = if (bubbleStyle == BubbleStyle.GLASS_OUTLINE) 1.dp else 0.5.dp,
+                        color = bubbleBorderColor,
                         shape = bubbleShape
                     )
                     .combinedClickable(
@@ -1271,7 +1290,8 @@ fun MessageActionSheet(
     onTranslate: () -> Unit,
     onDeleteForMe: () -> Unit,
     onDeleteForEveryone: () -> Unit,
-    onReport: () -> Unit
+    onReport: () -> Unit,
+    onInfo: () -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
     val quickEmojis = listOf("👍", "❤️", "😂", "😮", "😢", "🙏", "🔥")
@@ -1354,6 +1374,13 @@ fun MessageActionSheet(
                 }
                 ActionSheetRow(Icons.AutoMirrored.Outlined.Forward, strings.forward) {
                     onForward()
+                    onDismiss()
+                }
+                ActionSheetRow(
+                    Icons.Outlined.Info,
+                    if (strings.isRtl) "معلومات الرسالة" else "Message info"
+                ) {
+                    onInfo()
                     onDismiss()
                 }
                 HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))

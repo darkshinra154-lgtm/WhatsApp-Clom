@@ -90,13 +90,22 @@ dependencies {
 
 
     // Firebase BoM
-    implementation(platform("com.google.firebase:firebase-bom:33.5.1"))
+    implementation(platform("com.google.firebase:firebase-bom:34.18.0"))
 
-    // Firebase Auth
-    implementation("com.google.firebase:firebase-auth-ktx")
+    // Firebase Auth (strictly pinned to 24.0.1 for Kotlin 2.0.21 metadata compatibility)
+    implementation("com.google.firebase:firebase-auth") {
+        version {
+            strictly("24.0.1")
+        }
+    }
 
     // Firebase Realtime Database
-    implementation("com.google.firebase:firebase-database-ktx")
+    implementation("com.google.firebase:firebase-database")
+
+    // Firebase AI Logic (Gemini API via App Check — no API key required)
+    implementation("com.google.firebase:firebase-ai")
+    implementation("com.google.firebase:firebase-appcheck-recaptcha")
+    implementation("com.google.firebase:firebase-appcheck-debug")
 
     implementation("androidx.core:core-ktx:1.12.0")
     implementation(libs.androidx.material3)

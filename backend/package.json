@@ -1,16 +1,20 @@
 {
   "name": "digital-chat-backend",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
-  "description": "Production-ready Node.js REST & real-time signaling backend for Digital Chat (ديجيتال شات)",
+  "description": "Production-ready Node.js REST & real-time signaling backend for Digital Chat (ديجيتال شات) with optional ngrok free-domain tunneling",
   "engines": {
     "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "@ngrok/ngrok": "^1.8.1",
+    "dotenv": "^16.4.7"
   },
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
     "test": "node --test test/api.test.js",
-    "check": "node --check src/server.js src/config.js src/auth.js src/store.js src/validation.js src/realtime.js src/routes.js"
+    "check": "node --check src/server.js src/config.js src/tunnel.js src/auth.js src/store.js src/validation.js src/realtime.js src/routes.js"
   }
 }

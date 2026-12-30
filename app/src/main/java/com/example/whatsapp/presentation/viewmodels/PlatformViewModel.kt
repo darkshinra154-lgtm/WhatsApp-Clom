@@ -2,16 +2,19 @@ package com.example.whatsapp.presentation.viewmodels
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.whatsapp.data.ai.GroqApiService
+import com.example.whatsapp.data.ai.GeminiAiService
 import com.example.whatsapp.data.remote.DigitalChatApiClient
+import com.example.whatsapp.data.remote.SseEvent
 import com.example.whatsapp.data.repository.HybridStore
 import com.example.whatsapp.localization.WorldLanguages
 import com.example.whatsapp.models.AdminSystemSettings
 import com.example.whatsapp.models.AppFontScale
 import com.example.whatsapp.models.AppSettings
+import com.example.whatsapp.models.AppThemePreset
 import com.example.whatsapp.models.AuditLogEntry
 import com.example.whatsapp.models.BlockedContact
 import com.example.whatsapp.models.BroadcastList
+import com.example.whatsapp.models.BubbleStyle
 import com.example.whatsapp.models.BroadcastMessageLog
 import com.example.whatsapp.models.BusinessProfile
 import com.example.whatsapp.models.CallRecord
@@ -65,6 +68,9 @@ class PlatformViewModel @Inject constructor(
     private val _serverOnline = MutableStateFlow(false)
     val serverOnline = _serverOnline.asStateFlow()
 
+    private val _latestCallSignal = MutableStateFlow<SseEvent.CallSignal?>(null)
+    val latestCallSignal = _latestCallSignal.asStateFlow()
+
     private fun commit(transform: (PlatformSnapshot) -> PlatformSnapshot) {
         _snapshot.update { current ->
             val updated = transform(current)
@@ -89,6 +95,14 @@ class PlatformViewModel @Inject constructor(
 
     fun setThemeMode(mode: ThemeMode) {
         updateSettings { it.copy(themeMode = mode) }
+    }
+
+    fun setThemePreset(preset: AppThemePreset) {
+        updateSettings { it.copy(themePreset = preset) }
+    }
+
+    fun setBubbleStyle(style: BubbleStyle) {
+        updateSettings { it.copy(bubbleStyle = style) }
     }
 
     fun setFontScale(scale: AppFontScale) {
@@ -590,7 +604,7 @@ class PlatformViewModel @Inject constructor(
         if (msg.message.isBlank()) return
         val targetName = WorldLanguages.byCode(targetLangCode).englishName
         viewModelScope.launch {
-            val result = GroqApiService.translateText(msg.message, targetName)
+            val result = GeminiAiService.translateText(msg.message, targetName)
             result.onSuccess { translated ->
                 commit { snap ->
                     val next = snap.messages[chatId].orEmpty().map {
@@ -632,7 +646,7 @@ class PlatformViewModel @Inject constructor(
         }
         val langName = WorldLanguages.byCode(_snapshot.value.settings.languageCode).englishName
         viewModelScope.launch {
-            val result = GroqApiService.summarizeMessages(transcript, langName)
+            val result = GeminiAiService.summarizeMessages(transcript, langName)
             onResult(result)
         }
     }
@@ -1641,6 +1655,32 @@ class PlatformViewModel @Inject constructor(
             snap.copy(
                 chats = snap.chats + (userId to current.copy(isOnline = online, lastSeenAt = lastSeen))
             )
+        }
+    }
+
+    fun applyIncomingCallSignal(signal: SseEvent.CallSignal) {
+        _latestCallSignal.value = signal
+    }
+
+    fun clearCallSignal() {
+        _latestCallSignal.value = null
+    }
+
+    fun sendLiveTypingSignal(chatId: String, typing: Boolean) {
+        val settings = _snapshot.value.settings
+        val token = store.getServerAuthToken()
+        if (!settings.serverSyncEnabled || settings.serverUrl.isBlank() || token.isBlank()) return
+        viewModelScope.launch {
+            DigitalChatApiClient.sendTyping(settings.serverUrl, token, chatId, typing)
+        }
+    }
+
+    fun sendLiveCallSignal(toUserId: String, kind: String, data: String? = null) {
+        val settings = _snapshot.value.settings
+        val token = store.getServerAuthToken()
+        if (!settings.serverSyncEnabled || settings.serverUrl.isBlank() || token.isBlank()) return
+        viewModelScope.launch {
+            DigitalChatApiClient.sendCallSignal(settings.serverUrl, token, toUserId, kind, data)
         }
     }
 

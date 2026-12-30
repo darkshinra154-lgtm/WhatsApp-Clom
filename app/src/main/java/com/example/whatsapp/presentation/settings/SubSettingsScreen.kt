@@ -67,12 +67,25 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import com.example.whatsapp.localization.LocalAppStrings
 import com.example.whatsapp.models.AppFontScale
+import com.example.whatsapp.models.AppThemePreset
+import com.example.whatsapp.models.BubbleStyle
 import com.example.whatsapp.models.ChatWallpaper
 import com.example.whatsapp.models.ThemeMode
+import com.example.whatsapp.presentation.chatscreen.components.ChatWallpaperBackground
 import com.example.whatsapp.presentation.chatscreen.components.formatClockTime
 import com.example.whatsapp.presentation.navigation.Routes
 import com.example.whatsapp.presentation.viewmodels.PhoneAuthViewModel
 import com.example.whatsapp.presentation.viewmodels.PlatformViewModel
+import com.example.whatsapp.ui.theme.bubblePaletteFor
+import com.example.whatsapp.ui.theme.colorSchemeFor
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -457,6 +470,204 @@ fun ChatsSettingsScreen(
             contentPadding = padding,
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // Live Theme & Bubble Preview Card
+            item {
+                val isArabic = strings.isRtl
+                val isDarkPreview = settings.themeMode == ThemeMode.DARK
+                val previewPalette = bubblePaletteFor(settings.themePreset, isDarkPreview)
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = if (isArabic) "معاينة مباشرة للمحادثة" else "Live Chat Preview",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        ChatWallpaperBackground(
+                            wallpaper = settings.wallpaper,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .padding(0.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                val incomingShape = when (settings.bubbleStyle) {
+                                    BubbleStyle.GRADIENT -> RoundedCornerShape(18.dp, 18.dp, 18.dp, 4.dp)
+                                    BubbleStyle.GLASS_OUTLINE -> RoundedCornerShape(16.dp)
+                                    BubbleStyle.CLASSIC_TAIL -> RoundedCornerShape(4.dp, 14.dp, 14.dp, 14.dp)
+                                }
+                                val outgoingShape = when (settings.bubbleStyle) {
+                                    BubbleStyle.GRADIENT -> RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp)
+                                    BubbleStyle.GLASS_OUTLINE -> RoundedCornerShape(16.dp)
+                                    BubbleStyle.CLASSIC_TAIL -> RoundedCornerShape(14.dp, 4.dp, 14.dp, 14.dp)
+                                }
+                                Surface(
+                                    shape = incomingShape,
+                                    color = if (settings.bubbleStyle == BubbleStyle.GLASS_OUTLINE)
+                                        previewPalette.incoming.copy(alpha = 0.65f) else previewPalette.incoming,
+                                    border = if (settings.bubbleStyle == BubbleStyle.GLASS_OUTLINE)
+                                        BorderStroke(1.dp, previewPalette.accent.copy(alpha = 0.4f)) else null
+                                ) {
+                                    Text(
+                                        text = if (isArabic) "أهلاً! كيف يبدو الثيم الجديد؟" else "Hey! How does this theme look?",
+                                        color = previewPalette.incomingText,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentAlignment = Alignment.CenterEnd
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(outgoingShape)
+                                            .background(
+                                                if (settings.bubbleStyle == BubbleStyle.GLASS_OUTLINE) {
+                                                    Brush.linearGradient(
+                                                        listOf(
+                                                            previewPalette.outgoingStart.copy(alpha = 0.65f),
+                                                            previewPalette.outgoingEnd.copy(alpha = 0.50f)
+                                                        )
+                                                    )
+                                                } else {
+                                                    Brush.linearGradient(
+                                                        listOf(previewPalette.outgoingStart, previewPalette.outgoingEnd)
+                                                    )
+                                                }
+                                            )
+                                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                                    ) {
+                                        Text(
+                                            text = if (isArabic) "رائع وأنيق جداً ✨" else "Super clean and crisp ✨",
+                                            color = previewPalette.outgoingText,
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4 Complete Theme Presets
+            item {
+                val isArabic = strings.isRtl
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = RoundedCornerShape(18.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = if (isArabic) "الألوان والثيمات (4 ثيمات)" else "Color Theme (4 Presets)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        AppThemePreset.entries.chunked(2).forEach { pair ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                pair.forEach { preset ->
+                                    val selected = settings.themePreset == preset
+                                    val swatchScheme = colorSchemeFor(preset, isDark = false)
+                                    Surface(
+                                        onClick = { platformViewModel.setThemePreset(preset) },
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                        border = BorderStroke(
+                                            width = if (selected) 2.dp else 1.dp,
+                                            color = if (selected) swatchScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("theme_preset_${preset.id}")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(28.dp)
+                                                    .clip(CircleShape)
+                                                    .background(
+                                                        Brush.linearGradient(
+                                                            listOf(swatchScheme.primary, swatchScheme.secondary)
+                                                        )
+                                                    )
+                                            )
+                                            Text(
+                                                text = if (isArabic) preset.labelAr else preset.labelEn,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3 Bubble Styles
+            item {
+                val isArabic = strings.isRtl
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = RoundedCornerShape(18.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = if (isArabic) "شكل فقاعات الدردشة" else "Bubble Style",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            BubbleStyle.entries.forEach { style ->
+                                FilterChip(
+                                    selected = settings.bubbleStyle == style,
+                                    onClick = { platformViewModel.setBubbleStyle(style) },
+                                    label = {
+                                        Text(
+                                            text = if (isArabic) style.labelAr else style.labelEn,
+                                            maxLines = 1
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("bubble_style_${style.id}")
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // Theme Mode
             item {
                 Card(

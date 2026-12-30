@@ -4,6 +4,7 @@ import { loadConfig } from './config.js';
 import { RealtimeHub } from './realtime.js';
 import { createRouter, dispatchDueScheduled } from './routes.js';
 import { JsonStore } from './store.js';
+import { startTunnel, stopTunnel } from './tunnel.js';
 import { createRateLimiter } from './validation.js';
 
 export function createAppServer(env = process.env) {
@@ -31,7 +32,7 @@ export function createAppServer(env = process.env) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Vary', 'Origin');
       res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,DELETE,OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization,ngrok-skip-browser-warning');
     }
 
     if (req.method === 'OPTIONS') {
@@ -60,15 +61,43 @@ export function createAppServer(env = process.env) {
     }
   }, 5000);
   if (typeof schedulerTimer.unref === 'function') schedulerTimer.unref();
-  server.on('close', () => clearInterval(schedulerTimer));
+  server.on('close', () => {
+    clearInterval(schedulerTimer);
+    void stopTunnel();
+  });
 
   return { server, config, store, realtime };
 }
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (isMain) {
-  const { server, config } = createAppServer();
-  server.listen(config.port, config.host, () => {
-    console.log(`[digital-chat] Backend listening on http://${config.host}:${config.port}`);
-  });
+  (async () => {
+    try {
+      await import('dotenv/config');
+    } catch {
+      // dotenv is optional if environment variables are injected externally
+    }
+
+    const { server, config } = createAppServer(process.env);
+    server.listen(config.port, config.host, async () => {
+      console.log(`[digital-chat] Backend listening on http://${config.host}:${config.port}`);
+      if (config.ngrokEnabled) {
+        const publicUrl = await startTunnel(config.port, {
+          authtoken: config.ngrokAuthtoken,
+          domain: config.ngrokDomain,
+        });
+        if (publicUrl) {
+          config.publicUrl = publicUrl;
+        }
+      }
+    });
+
+    const shutdown = async () => {
+      console.log('\n[digital-chat] Shutting down server and ngrok tunnel...');
+      await stopTunnel();
+      server.close(() => process.exit(0));
+    };
+    process.on('SIGINT', shutdown);
+    process.on('SIGTERM', shutdown);
+  })();
 }

@@ -10,6 +10,7 @@ let baseUrl;
 let tmpDir;
 let ownerToken;
 let secondToken;
+let secondUserId;
 let createdChatId;
 let createdProductId;
 
@@ -47,12 +48,29 @@ async function api(route, { method = 'GET', token, body } = {}) {
   return { status: res.status, json };
 }
 
-test('health endpoint reports ok with iceServers', async () => {
+test('health endpoint reports ok with v1.1.0, ngrok metadata, and iceServers', async () => {
   const { status, json } = await api('/api/health');
   assert.equal(status, 200);
   assert.equal(json.status, 'ok');
   assert.equal(json.service, 'digital-chat-backend');
+  assert.equal(json.version, '1.1.0');
+  assert.ok(json.ngrok && typeof json.ngrok === 'object');
+  assert.equal(typeof json.ngrok.enabled, 'boolean');
   assert.ok(Array.isArray(json.iceServers));
+});
+
+test('CORS preflight allows ngrok-skip-browser-warning header', async () => {
+  const res = await fetch(`${baseUrl}/api/health`, {
+    method: 'OPTIONS',
+    headers: {
+      Origin: 'http://localhost:3000',
+      'Access-Control-Request-Method': 'GET',
+      'Access-Control-Request-Headers': 'ngrok-skip-browser-warning,Authorization',
+    },
+  });
+  assert.ok(res.status === 200 || res.status === 204);
+  const allowedHeaders = res.headers.get('access-control-allow-headers') || '';
+  assert.ok(allowedHeaders.toLowerCase().includes('ngrok-skip-browser-warning'));
 });
 
 test('auth registers users, hashes password, rejects bad login', async () => {
@@ -72,6 +90,7 @@ test('auth registers users, hashes password, rejects bad login', async () => {
   assert.equal(reg2.status, 201);
   assert.equal(reg2.json.user.role, 'USER');
   secondToken = reg2.json.token;
+  secondUserId = reg2.json.user.id;
 
   const badLogin = await api('/api/auth/login', {
     method: 'POST',
@@ -314,5 +333,31 @@ test('statuses support voice metadata and replies, channels support categories a
   });
   assert.equal(voteRes.status, 200);
   assert.equal(voteRes.json.post.pollVotes.SSE.length, 1);
+});
+
+test('realtime call-signal validates payload and accepts valid signals', async () => {
+  const badKind = await api('/api/realtime/call-signal', {
+    method: 'POST',
+    token: ownerToken,
+    body: { toUserId: secondUserId, kind: 'bogus' },
+  });
+  assert.equal(badKind.status, 400);
+
+  const badTarget = await api('/api/realtime/call-signal', {
+    method: 'POST',
+    token: ownerToken,
+    body: { toUserId: 'nonexistent-user', kind: 'offer' },
+  });
+  assert.equal(badTarget.status, 400);
+
+  for (const kind of ['offer', 'answer', 'ice', 'end']) {
+    const okRes = await api('/api/realtime/call-signal', {
+      method: 'POST',
+      token: ownerToken,
+      body: { toUserId: secondUserId, kind, data: { video: false } },
+    });
+    assert.equal(okRes.status, 200);
+    assert.equal(okRes.json.ok, true);
+  }
 });
 

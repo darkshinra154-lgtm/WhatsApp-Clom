@@ -29,13 +29,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.Chat
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.GroupAdd
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Star
@@ -91,7 +94,6 @@ import com.example.whatsapp.presentation.navigation.Routes
 import com.example.whatsapp.presentation.viewmodels.BaseViewModel
 import com.example.whatsapp.presentation.viewmodels.PlatformViewModel
 import com.example.whatsapp.security.BiometricAuthHelper
-import com.example.whatsapp.ui.theme.WhatsAppDarkGreen
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.delay
 
@@ -163,6 +165,41 @@ fun HomeScreen(
             }
             .sortedWith(compareByDescending<ChatMeta> { it.isPinned }.thenByDescending { it.lastTime })
     }
+
+    val globalMessageMatches = remember(snapshot.messages, snapshot.chats, searchText, blockedIds) {
+        val q = searchText.trim()
+        if (q.isBlank()) emptyList()
+        else snapshot.messages.flatMap { (chatId, list) ->
+            if (blockedIds.contains(chatId)) emptyList()
+            else list.filter { !it.isDeletedForEveryone && it.message.contains(q, ignoreCase = true) }
+                .map { chatId to it }
+        }.sortedByDescending { it.second.timestamp }.take(20)
+    }
+
+    val globalContactMatches = remember(snapshot.contacts, searchText) {
+        val q = searchText.trim()
+        if (q.isBlank()) emptyList()
+        else snapshot.contacts.filter { c ->
+            c.name.contains(q, ignoreCase = true) ||
+                c.username.contains(q, ignoreCase = true) ||
+                c.phone.contains(q, ignoreCase = true)
+        }.take(10)
+    }
+
+    val globalChannelMatches = remember(snapshot.channels, searchText) {
+        val q = searchText.trim()
+        if (q.isBlank()) emptyList()
+        else snapshot.channels.filter { ch ->
+            ch.name.contains(q, ignoreCase = true) ||
+                ch.description.contains(q, ignoreCase = true) ||
+                ch.category.contains(q, ignoreCase = true)
+        }.take(10)
+    }
+
+    val hasAnyGlobalSearchResult = filteredChats.isNotEmpty() ||
+        globalMessageMatches.isNotEmpty() ||
+        globalContactMatches.isNotEmpty() ||
+        globalChannelMatches.isNotEmpty()
 
     Scaffold(
         containerColor = colorScheme.background,
@@ -322,17 +359,38 @@ fun HomeScreen(
                     }
                 }
 
-                // Search Bar
+                // Global Search Bar
                 TextField(
                     value = searchText,
                     onValueChange = { searchText = it },
-                    placeholder = { Text(strings.search, color = colorScheme.onSurfaceVariant) },
+                    placeholder = {
+                        Text(
+                            if (strings.isRtl) "بحث في الدردشات والرسائل وجهات الاتصال..." else "Search chats, messages, contacts...",
+                            color = colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Outlined.Search,
                             contentDescription = strings.search,
                             tint = colorScheme.onSurfaceVariant
                         )
+                    },
+                    trailingIcon = {
+                        if (searchText.isNotBlank()) {
+                            IconButton(
+                                onClick = { searchText = "" },
+                                modifier = Modifier.testTag("home_search_clear_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = strings.cancel,
+                                    tint = colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     },
                     singleLine = true,
                     shape = RoundedCornerShape(24.dp),
@@ -345,6 +403,7 @@ fun HomeScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .testTag("home_search_input")
                 )
 
                 // Filter Chips Row
@@ -418,8 +477,8 @@ fun HomeScreen(
                 }
                 FloatingActionButton(
                     onClick = { showNewChatDialog = true },
-                    containerColor = WhatsAppDarkGreen,
-                    contentColor = Color.White,
+                    containerColor = colorScheme.primary,
+                    contentColor = colorScheme.onPrimary,
                     modifier = Modifier.testTag("new_chat_fab")
                 ) {
                     Icon(Icons.Outlined.Chat, contentDescription = strings.newChat)
@@ -441,7 +500,7 @@ fun HomeScreen(
             )
         }
     ) { paddingValues ->
-        if (filteredChats.isEmpty()) {
+        if (searchText.isBlank() && filteredChats.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -461,12 +520,40 @@ fun HomeScreen(
                     onAction = { showNewChatDialog = true }
                 )
             }
+        } else if (searchText.isNotBlank() && !hasAnyGlobalSearchResult) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues),
+                contentAlignment = Alignment.Center
+            ) {
+                AnimatedEmptyStateCard(
+                    title = if (strings.isRtl) "لا توجد نتائج بحث" else "No results found",
+                    subtitle = if (strings.isRtl) {
+                        "لم نعثر على دردشات أو رسائل أو جهات اتصال أو قنوات مطابقة."
+                    } else {
+                        "No matching chats, messages, contacts, or channels were found."
+                    },
+                    icon = Icons.Outlined.Search
+                )
+            }
         } else {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(paddingValues)
             ) {
+                if (searchText.isNotBlank() && filteredChats.isNotEmpty()) {
+                    item(key = "hdr_chats") {
+                        Text(
+                            text = "${strings.navChats} (${filteredChats.size})",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                        )
+                    }
+                }
                 items(filteredChats, key = { it.chatId }) { chat ->
                     Row(
                         modifier = Modifier
@@ -634,6 +721,139 @@ fun HomeScreen(
                         modifier = Modifier.padding(start = 84.dp)
                     )
                 }
+
+                if (searchText.isNotBlank() && globalMessageMatches.isNotEmpty()) {
+                    item(key = "hdr_messages") {
+                        Text(
+                            text = if (strings.isRtl) "الرسائل (${globalMessageMatches.size})" else "Messages (${globalMessageMatches.size})",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                        )
+                    }
+                    items(globalMessageMatches, key = { "msg_${it.first}_${it.second.id}" }) { (chatId, msg) ->
+                        val chatTitle = snapshot.chats[chatId]?.name?.ifBlank { chatId } ?: chatId
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .combinedClickable(
+                                    onClick = { navHostController.navigate(Routes.ChatScreen.createRoute(chatId)) }
+                                )
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = colorScheme.primaryContainer.copy(alpha = 0.6f),
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Outlined.Chat, contentDescription = null, tint = colorScheme.primary, modifier = Modifier.size(20.dp))
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(chatTitle, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(formatClockTime(msg.timestamp), style = MaterialTheme.typography.labelSmall, color = colorScheme.onSurfaceVariant)
+                                }
+                                Text(msg.message, style = MaterialTheme.typography.bodySmall, color = colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                        HorizontalDivider(thickness = 0.4.dp, color = colorScheme.onSurface.copy(alpha = 0.06f), modifier = Modifier.padding(start = 68.dp))
+                    }
+                }
+
+                if (searchText.isNotBlank() && globalContactMatches.isNotEmpty()) {
+                    item(key = "hdr_contacts") {
+                        Text(
+                            text = "${strings.contacts} (${globalContactMatches.size})",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                        )
+                    }
+                    items(globalContactMatches, key = { "cnt_${it.id}" }) { contact ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .combinedClickable(
+                                    onClick = {
+                                        platformViewModel.ensureChatExists(contact.id, contact.name)
+                                        navHostController.navigate(Routes.ChatScreen.createRoute(contact.id))
+                                    }
+                                )
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = colorScheme.secondaryContainer,
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Outlined.Person, contentDescription = null, tint = colorScheme.onSecondaryContainer, modifier = Modifier.size(20.dp))
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(contact.name, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                val subtitle = listOfNotNull(contact.username.takeIf { it.isNotBlank() }, contact.phone.takeIf { it.isNotBlank() }).joinToString(" • ")
+                                if (subtitle.isNotBlank()) {
+                                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                        HorizontalDivider(thickness = 0.4.dp, color = colorScheme.onSurface.copy(alpha = 0.06f), modifier = Modifier.padding(start = 68.dp))
+                    }
+                }
+
+                if (searchText.isNotBlank() && globalChannelMatches.isNotEmpty()) {
+                    item(key = "hdr_channels") {
+                        Text(
+                            text = "${strings.channels} (${globalChannelMatches.size})",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                        )
+                    }
+                    items(globalChannelMatches, key = { "chn_${it.id}" }) { channel ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .combinedClickable(
+                                    onClick = { navHostController.navigate(Routes.UpdateScreen.route) }
+                                )
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = colorScheme.tertiaryContainer,
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Outlined.Campaign, contentDescription = null, tint = colorScheme.onTertiaryContainer, modifier = Modifier.size(20.dp))
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(channel.name, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    channel.description.ifBlank { channel.category },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        HorizontalDivider(thickness = 0.4.dp, color = colorScheme.onSurface.copy(alpha = 0.06f), modifier = Modifier.padding(start = 68.dp))
+                    }
+                }
             }
         }
     }
@@ -757,9 +977,9 @@ fun HomeScreen(
                             Toast.makeText(context, strings.wrongPin, Toast.LENGTH_SHORT).show()
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = WhatsAppDarkGreen),
+                    colors = ButtonDefaults.buttonColors(containerColor = colorScheme.primary, contentColor = colorScheme.onPrimary),
                     modifier = Modifier.testTag("locked_pin_confirm_button")
-                ) { Text(strings.confirm, color = Color.White) }
+                ) { Text(strings.confirm) }
             },
             dismissButton = {
                 TextButton(onClick = {
@@ -800,8 +1020,8 @@ fun HomeScreen(
                             navHostController.navigate(Routes.ChatScreen.createRoute(id))
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = WhatsAppDarkGreen)
-                ) { Text(strings.create, color = Color.White) }
+                    colors = ButtonDefaults.buttonColors(containerColor = colorScheme.primary, contentColor = colorScheme.onPrimary)
+                ) { Text(strings.create) }
             },
             dismissButton = {
                 TextButton(onClick = { showNewChatDialog = false }) { Text(strings.cancel) }
@@ -834,8 +1054,8 @@ fun HomeScreen(
                             navHostController.navigate(Routes.ChatScreen.createRoute(created.id))
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = WhatsAppDarkGreen)
-                ) { Text(strings.create, color = Color.White) }
+                    colors = ButtonDefaults.buttonColors(containerColor = colorScheme.primary, contentColor = colorScheme.onPrimary)
+                ) { Text(strings.create) }
             },
             dismissButton = {
                 TextButton(onClick = { showNewGroupDialog = false }) { Text(strings.cancel) }

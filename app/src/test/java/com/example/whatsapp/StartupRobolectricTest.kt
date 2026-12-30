@@ -316,5 +316,33 @@ class StartupRobolectricTest {
         vm.applyRemotePresence("rem_1", true, 2000L)
         assertTrue(vm.snapshot.value.chats["rem_1"]?.isOnline == true)
     }
+
+    @Test
+    fun `theme presets, bubble styles, ngrok domain, and Gemini AI migration are configured properly`() {
+        val store = HybridStore(context)
+        val vm = PlatformViewModel(store)
+
+        vm.setThemePreset(com.example.whatsapp.models.AppThemePreset.OCEAN)
+        vm.setBubbleStyle(com.example.whatsapp.models.BubbleStyle.GLASS_OUTLINE)
+
+        val reloaded = store.loadSnapshot()
+        assertEquals(com.example.whatsapp.models.AppThemePreset.OCEAN, reloaded.settings.themePreset)
+        assertEquals(com.example.whatsapp.models.BubbleStyle.GLASS_OUTLINE, reloaded.settings.bubbleStyle)
+
+        val ngrokUrl = com.example.whatsapp.data.remote.DigitalChatApiClient.normalizeAndValidateBaseUrl(
+            com.example.whatsapp.data.remote.DigitalChatApiClient.DEFAULT_NGROK_FREE_DOMAIN
+        )
+        assertEquals("https://composure-hatchet-parasail.ngrok-free.dev", ngrokUrl)
+
+        assertEquals("gemini-4-hydrogen", com.example.whatsapp.data.ai.GEMINI_PRIMARY_MODEL)
+        assertEquals("gemini-3.5-flash-lite", com.example.whatsapp.data.ai.GEMINI_FALLBACK_MODEL)
+
+        val en = com.example.whatsapp.localization.stringsForLanguage("en")
+        val ar = com.example.whatsapp.localization.stringsForLanguage("ar")
+        assertTrue(!en.translateErrorNoKey.contains("GROQ_API_KEY"))
+        assertTrue(!ar.translateErrorNoKey.contains("GROQ_API_KEY"))
+        assertTrue(en.translateErrorNoKey.contains("Gemini", ignoreCase = true))
+        assertTrue(ar.translateErrorNoKey.contains("Gemini", ignoreCase = true))
+    }
 }
 

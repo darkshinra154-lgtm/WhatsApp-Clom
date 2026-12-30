@@ -29,7 +29,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -58,15 +60,41 @@ fun ActiveCallScreen(
     platformViewModel: PlatformViewModel
 ) {
     val strings = LocalAppStrings.current
+    val serverOnline by platformViewModel.serverOnline.collectAsState()
+    val latestCallSignal by platformViewModel.latestCallSignal.collectAsState()
     var elapsedSec by remember { mutableIntStateOf(0) }
     var muted by remember { mutableStateOf(false) }
     var speakerOn by remember { mutableStateOf(isVideo) }
     var cameraOn by remember { mutableStateOf(isVideo) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(contactName, isVideo) {
+        platformViewModel.sendLiveCallSignal(
+            toUserId = contactName,
+            kind = "offer",
+            data = if (isVideo) "video_offer" else "voice_offer"
+        )
         while (true) {
             delay(1000L)
             elapsedSec += 1
+        }
+    }
+
+    LaunchedEffect(latestCallSignal) {
+        val sig = latestCallSignal
+        if (sig != null && sig.kind == "end") {
+            platformViewModel.clearCallSignal()
+            navHostController.popBackStack()
+        }
+    }
+
+    DisposableEffect(contactName) {
+        onDispose {
+            platformViewModel.sendLiveCallSignal(
+                toUserId = contactName,
+                kind = "end",
+                data = "hangup"
+            )
+            platformViewModel.clearCallSignal()
         }
     }
 
@@ -97,7 +125,11 @@ fun ActiveCallScreen(
                 .align(Alignment.TopCenter)
         ) {
             Text(
-                text = strings.webrtcNotice,
+                text = if (serverOnline) {
+                    if (strings.isRtl) "إشارات المكالمة متصلة عبر خادم ngrok" else "Live call signaling connected via ngrok server"
+                } else {
+                    strings.webrtcNotice
+                },
                 color = Color.White.copy(alpha = 0.9f),
                 style = MaterialTheme.typography.labelMedium,
                 textAlign = TextAlign.Center,
@@ -171,6 +203,11 @@ fun ActiveCallScreen(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 IconButton(
                     onClick = {
+                        platformViewModel.sendLiveCallSignal(
+                            toUserId = contactName,
+                            kind = "end",
+                            data = "hangup"
+                        )
                         platformViewModel.logCall(
                             contactName = contactName,
                             isVideo = isVideo,

@@ -121,7 +121,7 @@ class AppStrings(
     val forwardTo: String get() = s("forwardTo", "Forward message to")
     val searchInChat: String get() = s("searchInChat", "Search in chat...")
     val noMessagesYet: String get() = s("noMessagesYet", "Start the conversation by sending a message")
-    val translateErrorNoKey: String get() = s("translateErrorNoKey", "Set GROQ_API_KEY in AI Studio Secrets to enable live translation.")
+    val translateErrorNoKey: String get() = s("translateErrorNoKey", "Live translation uses Gemini via Firebase AI Logic. Check your connection and try again.")
 
     // Groups
     val groupInfo: String get() = s("groupInfo", "Group Info")
@@ -400,7 +400,7 @@ private val arabicOverrides: Map<String, String> = mapOf(
     "forwardTo" to "إعادة التوجيه إلى",
     "searchInChat" to "بحث داخل المحادثة...",
     "noMessagesYet" to "ابدأ المحادثة بإرسال رسالة",
-    "translateErrorNoKey" to "أضف GROQ_API_KEY في لوحة Secrets لتفعيل الترجمة الفورية.",
+    "translateErrorNoKey" to "تعمل الترجمة الفورية عبر Gemini و Firebase AI Logic. تحقق من الاتصال وحاول مجدداً.",
     "groupInfo" to "معلومات المجموعة",
     "groupName" to "اسم المجموعة",
     "groupDescription" to "وصف المجموعة",

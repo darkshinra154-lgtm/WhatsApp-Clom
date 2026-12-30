@@ -164,8 +164,13 @@ export function createRouter({ config, store, realtime, authLimiter, apiLimiter 
       return sendJson(res, 200, {
         status: 'ok',
         service: 'digital-chat-backend',
-        version: '1.0.0',
+        version: '1.1.0',
         timestamp: Date.now(),
+        ngrok: {
+          enabled: Boolean(config.ngrokEnabled),
+          domain: config.ngrokDomain || null,
+          publicUrl: config.publicUrl || (config.ngrokDomain ? `https://${config.ngrokDomain}` : null),
+        },
         iceServers: config.iceServers,
       });
     }

@@ -19,6 +19,7 @@ import com.example.whatsapp.models.ThemeMode
 import com.example.whatsapp.presentation.diagnostics.CrashDiagnosticScreen
 import com.example.whatsapp.presentation.navigation.WhatsAppNavigationSystem
 import com.example.whatsapp.presentation.viewmodels.PlatformViewModel
+import com.example.whatsapp.security.configureAppCheck
 import com.example.whatsapp.ui.theme.WhatsappTheme
 import dagger.hilt.android.AndroidEntryPoint
 
@@ -31,6 +32,9 @@ class MainActivity : FragmentActivity() {
         } catch (t: Throwable) {
             startupError = CrashRecorder.record(this, t, "MainActivity.superOnCreate")
         }
+
+        // Configure Firebase App Check with launch intent before ViewModels or Compose UI
+        configureAppCheck(this, intent)
 
         runCatching { enableEdgeToEdge() }
 
@@ -107,6 +111,7 @@ class MainActivity : FragmentActivity() {
                                         online = event.online,
                                         lastSeen = event.lastSeen
                                     )
+                                    is SseEvent.CallSignal -> platformViewModel.applyIncomingCallSignal(event)
                                 }
                             }
                         )
@@ -117,6 +122,8 @@ class MainActivity : FragmentActivity() {
 
                 WhatsappTheme(
                     darkTheme = isDark,
+                    themePreset = settings.themePreset,
+                    bubbleStyle = settings.bubbleStyle,
                     languageCode = settings.languageCode,
                     fontScale = settings.fontScale.scale
                 ) {

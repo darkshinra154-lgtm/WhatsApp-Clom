@@ -82,14 +82,16 @@ fun WhatsAppNavigationSystem(
         composable(Routes.UserProfileSetScreen.route) {
             userProfilesetScreen(
                 navHostController = navController,
-                isSetupMode = true
+                isSetupMode = true,
+                platformViewModel = platformViewModel
             )
         }
 
         composable("${Routes.UserProfileSetScreen.route}/edit") {
             userProfilesetScreen(
                 navHostController = navController,
-                isSetupMode = false
+                isSetupMode = false,
+                platformViewModel = platformViewModel
             )
         }
 

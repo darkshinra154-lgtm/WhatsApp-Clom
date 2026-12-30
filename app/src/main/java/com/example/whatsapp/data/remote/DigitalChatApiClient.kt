@@ -70,6 +70,13 @@ private data class ScheduleMessageBody(
     val type: String = "TEXT"
 )
 
+@Serializable
+private data class CallSignalBody(
+    val toUserId: String,
+    val kind: String,
+    val data: String? = null
+)
+
 sealed interface SseEvent {
     data object Connected : SseEvent
     data class NewMessage(
@@ -82,6 +89,13 @@ sealed interface SseEvent {
     ) : SseEvent
     data class Typing(val chatId: String, val userName: String, val typing: Boolean) : SseEvent
     data class Presence(val userId: String, val online: Boolean, val lastSeen: Long) : SseEvent
+    data class CallSignal(
+        val kind: String,
+        val fromUserId: String,
+        val fromName: String,
+        val data: String?,
+        val timestamp: Long
+    ) : SseEvent
 }
 
 /**
@@ -89,14 +103,25 @@ sealed interface SseEvent {
  * Validates URL schemes strictly and keeps timeouts tight so UI actions never block.
  */
 object DigitalChatApiClient {
+    const val DEFAULT_NGROK_FREE_DOMAIN = "https://composure-hatchet-parasail.ngrok-free.dev"
+    private const val NGROK_SKIP_HEADER = "ngrok-skip-browser-warning"
+
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val ngrokInterceptor = okhttp3.Interceptor { chain ->
+        val req = chain.request().newBuilder()
+            .header(NGROK_SKIP_HEADER, "true")
+            .build()
+        chain.proceed(req)
+    }
     private val client = OkHttpClient.Builder()
+        .addInterceptor(ngrokInterceptor)
         .connectTimeout(6, TimeUnit.SECONDS)
         .readTimeout(8, TimeUnit.SECONDS)
         .writeTimeout(8, TimeUnit.SECONDS)
         .build()
     private val sseClient = OkHttpClient.Builder()
+        .addInterceptor(ngrokInterceptor)
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS) // Keep SSE stream open indefinitely
         .build()
@@ -243,6 +268,29 @@ object DigitalChatApiClient {
         }
     }
 
+    suspend fun sendCallSignal(
+        rawBaseUrl: String,
+        token: String,
+        toUserId: String,
+        kind: String,
+        data: String? = null
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val baseUrl = normalizeAndValidateBaseUrl(rawBaseUrl) ?: return@runCatching
+            if (token.isBlank() || toUserId.isBlank()) return@runCatching
+            if (kind !in setOf("offer", "answer", "ice", "end")) error("Invalid call signal kind")
+            val body = json.encodeToString(CallSignalBody(toUserId = toUserId, kind = kind, data = data))
+            val req = Request.Builder()
+                .url("$baseUrl/api/realtime/call-signal")
+                .header("Authorization", "Bearer $token")
+                .post(body.toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) error("Call signal HTTP ${res.code}")
+            }
+        }
+    }
+
     suspend fun scheduleMessage(
         rawBaseUrl: String,
         token: String,
@@ -354,6 +402,13 @@ object DigitalChatApiClient {
                     online = obj["online"]?.jsonPrimitive?.booleanOrNull ?: false,
                     lastSeen = obj["lastSeen"]?.jsonPrimitive?.longOrNull ?: System.currentTimeMillis()
                 ).takeIf { it.userId.isNotEmpty() }
+                "call:offer", "call:answer", "call:ice", "call:end" -> SseEvent.CallSignal(
+                    kind = event.removePrefix("call:"),
+                    fromUserId = obj["fromUserId"]?.jsonPrimitive?.content.orEmpty(),
+                    fromName = obj["fromName"]?.jsonPrimitive?.content.orEmpty(),
+                    data = obj["data"]?.jsonPrimitive?.content,
+                    timestamp = obj["timestamp"]?.jsonPrimitive?.longOrNull ?: System.currentTimeMillis()
+                ).takeIf { it.fromUserId.isNotEmpty() }
                 else -> null
             }
         }.getOrNull()

@@ -169,6 +169,7 @@ fun ChatScreen(
     val context = LocalContext.current
     val colorScheme = MaterialTheme.colorScheme
     val snapshot by platformViewModel.snapshot.collectAsState()
+    val typingUsers by platformViewModel.typingUsers.collectAsState()
     val coroutineScope = rememberCoroutineScope()
 
     val chatId = phoneNumber.ifBlank { "general_chat" }
@@ -183,6 +184,7 @@ fun ChatScreen(
     var replyTarget by remember { mutableStateOf<Message?>(null) }
     var editingMessage by remember { mutableStateOf<Message?>(null) }
     var selectedMessage by remember { mutableStateOf<Message?>(null) }
+    var infoMessage by remember { mutableStateOf<Message?>(null) }
     var forwardMessage by remember { mutableStateOf<Message?>(null) }
     var reportMessage by remember { mutableStateOf<Message?>(null) }
     var showEmojiPicker by remember { mutableStateOf(false) }
@@ -211,8 +213,9 @@ fun ChatScreen(
     var isRecording by remember { mutableStateOf(false) }
     var recordingSeconds by remember { mutableIntStateOf(0) }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(chatId) {
         onDispose {
+            platformViewModel.sendLiveTypingSignal(chatId, false)
             voiceRecorder.cancelRecording()
             voicePlayer.stop()
         }
@@ -240,6 +243,13 @@ fun ChatScreen(
     LaunchedEffect(messageText, chatId) {
         delay(250L)
         platformViewModel.saveDraft(chatId, messageText)
+        if (messageText.isNotBlank()) {
+            platformViewModel.sendLiveTypingSignal(chatId, true)
+            delay(2800L)
+            platformViewModel.sendLiveTypingSignal(chatId, false)
+        } else {
+            platformViewModel.sendLiveTypingSignal(chatId, false)
+        }
     }
 
     val displayedMessages = remember(allMessages, searchQuery) {
@@ -379,14 +389,18 @@ fun ChatScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            val remoteTypingName = typingUsers[chatId]
                             Text(
-                                text = if (isGroup && group != null) {
-                                    "${group.members.size} ${strings.members}"
-                                } else {
-                                    strings.online
+                                text = when {
+                                    !remoteTypingName.isNullOrBlank() ->
+                                        if (strings.isRtl) "$remoteTypingName يكتب الآن..." else "$remoteTypingName is typing..."
+                                    isGroup && group != null -> "${group.members.size} ${strings.members}"
+                                    chatMeta?.isOnline == true -> strings.online
+                                    else -> if (strings.isRtl) "اضغط لعرض التفاصيل" else "Tap for info"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = colorScheme.primary,
+                                color = if (!remoteTypingName.isNullOrBlank() || chatMeta?.isOnline == true)
+                                    colorScheme.primary else colorScheme.onSurfaceVariant,
                                 maxLines = 1
                             )
                         }
@@ -1122,7 +1136,56 @@ fun ChatScreen(
             },
             onDeleteForMe = { platformViewModel.deleteMessage(chatId, msg.id, forEveryone = false) },
             onDeleteForEveryone = { platformViewModel.deleteMessage(chatId, msg.id, forEveryone = true) },
-            onReport = { reportMessage = msg }
+            onReport = { reportMessage = msg },
+            onInfo = { infoMessage = msg }
+        )
+    }
+
+    infoMessage?.let { msg ->
+        val isArabic = strings.isRtl
+        val fullFmt = remember { SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()) }
+        val sentAt = fullFmt.format(Date(msg.timestamp))
+        val deliveredAt = msg.deliveredAt?.takeIf { it > 0L }?.let { fullFmt.format(Date(it)) } ?: "—"
+        val readAt = msg.readAt?.takeIf { it > 0L }?.let { fullFmt.format(Date(it)) } ?: "—"
+        AlertDialog(
+            onDismissRequest = { infoMessage = null },
+            title = { Text(if (isArabic) "معلومات الرسالة" else "Message Info") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (msg.message.isNotBlank()) {
+                        Surface(
+                            color = colorScheme.surfaceVariant,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = msg.message,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+                    Text("${if (isArabic) "النوع" else "Type"}: ${msg.type.name}", style = MaterialTheme.typography.bodySmall)
+                    Text("${if (isArabic) "الحالة" else "Status"}: ${msg.status.name}", style = MaterialTheme.typography.bodySmall)
+                    Text("${if (isArabic) "وقت الإرسال" else "Sent"}: $sentAt", style = MaterialTheme.typography.bodySmall)
+                    Text("${if (isArabic) "وقت التوصيل" else "Delivered"}: $deliveredAt", style = MaterialTheme.typography.bodySmall)
+                    Text("${if (isArabic) "وقت القراءة" else "Read"}: $readAt", style = MaterialTheme.typography.bodySmall)
+                    if (msg.isEdited) {
+                        Text(
+                            text = "${if (isArabic) "معدّلة" else "Edited"}: ${msg.editedAt?.takeIf { it > 0L }?.let { fullFmt.format(Date(it)) } ?: "Yes"}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colorScheme.primary
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { infoMessage = null }) {
+                    Text(strings.close)
+                }
+            }
         )
     }
 

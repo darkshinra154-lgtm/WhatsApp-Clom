@@ -3,7 +3,7 @@ import path from 'node:path';
 
 export function loadConfig(env = process.env) {
   const port = Number.parseInt(env.PORT || '8080', 10);
-  const host = env.HOST || '0.0.0.0';
+  const host = env.HOST || '127.0.0.1';
   const ttl = Number.parseInt(env.JWT_TTL_SECONDS || '604800', 10);
   const maxUploadMb = Math.min(Math.max(Number.parseInt(env.MAX_UPLOAD_MB || '10', 10) || 10, 1), 25);
 
@@ -14,10 +14,28 @@ export function loadConfig(env = process.env) {
     ephemeralSecret = true;
   }
 
+  const ngrokAuthtoken = (env.NGROK_AUTHTOKEN || '').trim();
+  const ngrokDomain = (env.NGROK_DOMAIN || '')
+    .trim()
+    .replace(/^https?:\/\//i, '')
+    .replace(/\/+$/, '');
+  const ngrokFlag = String(env.NGROK_ENABLED || '').trim().toLowerCase();
+  const ngrokEnabled =
+    ngrokFlag === 'true' ||
+    ngrokFlag === '1' ||
+    (ngrokFlag === '' && Boolean(ngrokAuthtoken) && ngrokAuthtoken !== 'your_ngrok_authtoken_here');
+
   const allowedOrigins = (env.ALLOWED_ORIGINS || '')
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
+
+  if (ngrokDomain) {
+    const ngrokOrigin = `https://${ngrokDomain}`;
+    if (!allowedOrigins.includes(ngrokOrigin)) {
+      allowedOrigins.push(ngrokOrigin);
+    }
+  }
 
   const dataDir = path.resolve(env.DATA_DIR || './data');
   const uploadDir = path.resolve(env.UPLOAD_DIR || './uploads');
@@ -38,6 +56,9 @@ export function loadConfig(env = process.env) {
     uploadDir,
     maxUploadBytes: maxUploadMb * 1024 * 1024,
     adminEmail: (env.ADMIN_EMAIL || '').trim().toLowerCase(),
+    ngrokEnabled,
+    ngrokAuthtoken,
+    ngrokDomain,
     iceServers: [
       ...stunUrls.map((url) => ({ urls: url })),
       ...(env.WEBRTC_TURN_URL

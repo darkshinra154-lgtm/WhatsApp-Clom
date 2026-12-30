@@ -17,6 +17,21 @@ enum class AppFontScale(val scale: Float) {
 }
 
 @Serializable
+enum class AppThemePreset(val id: String, val labelEn: String, val labelAr: String) {
+    EMERALD("emerald", "Emerald", "زمردي"),
+    CLASSIC("classic", "Classic", "كلاسيكي"),
+    OCEAN("ocean", "Ocean", "محيطي"),
+    ROYAL("royal", "Royal", "ملكي")
+}
+
+@Serializable
+enum class BubbleStyle(val id: String, val labelEn: String, val labelAr: String) {
+    GRADIENT("gradient", "Gradient", "متدرجة"),
+    CLASSIC_TAIL("classic_tail", "Classic Tail", "ذيل كلاسيكي"),
+    GLASS_OUTLINE("glass_outline", "Glass Outline", "زجاجية")
+}
+
+@Serializable
 enum class ChatWallpaper(val id: String, val label: String) {
     CLASSIC("classic", "Classic"),
     EMERALD("emerald", "Emerald"),
@@ -331,6 +346,8 @@ data class AppSettings(
     val languageCode: String = "en",
     val translationTargetCode: String = "ar",
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val themePreset: AppThemePreset = AppThemePreset.EMERALD,
+    val bubbleStyle: BubbleStyle = BubbleStyle.CLASSIC_TAIL,
     val fontScale: AppFontScale = AppFontScale.NORMAL,
     val wallpaper: ChatWallpaper = ChatWallpaper.CLASSIC,
     val readReceipts: Boolean = true,
