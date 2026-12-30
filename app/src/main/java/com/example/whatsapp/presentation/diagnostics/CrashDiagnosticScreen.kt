@@ -3,6 +3,8 @@ package com.example.whatsapp.presentation.diagnostics
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.os.Build
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -29,7 +31,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -126,9 +130,28 @@ fun CrashDiagnosticScreen(
     val timeLabel = if (isArabic) "الوقت" else "Time"
     val stackLabel = if (isArabic) "تفاصيل التتبع (Stack Trace)" else "Stack trace"
     val copyLabel = if (isArabic) "نسخ تفاصيل الخطأ" else "Copy error details"
+    val shareLabel = if (isArabic) "مشاركة التقرير" else "Share report"
     val copiedToast = if (isArabic) "تم نسخ تقرير الخطأ" else "Crash report copied"
     val retryLabel = if (isArabic) "إعادة المحاولة" else "Retry launch"
     val resetLabel = if (isArabic) "مسح البيانات المؤقتة وإعادة التشغيل" else "Reset local data & restart"
+    val diagnosisHint = remember(report.type, report.message, report.stackTrace, isArabic) {
+        val combined = "${report.type} ${report.message} ${report.stackTrace}"
+        when {
+            combined.contains("ProfileInstaller", true) || combined.contains("AbstractResolvableFuture", true) ->
+                if (isArabic) "تلميح: هذا الخطأ مرتبط بمثبّت ملف التعريف الخلفي وتم تعطيله في الإصدار المحدّث. أعد المحاولة أو حدّث التثبيت."
+                else "Hint: This came from the background profile installer and is disabled in the updated build. Retry or reinstall."
+            combined.contains("OutOfMemory", true) ->
+                if (isArabic) "تلميح: الذاكرة ممتلئة مؤقتاً. أغلق التطبيقات الأخرى وأعد فتح التطبيق."
+                else "Hint: Low device memory. Close background apps and relaunch."
+            combined.contains("Network", true) || combined.contains("UnknownHost", true) || combined.contains("Timeout", true) ->
+                if (isArabic) "تلميح: تعذر الاتصال بالشبكة أو الخادم. تحقق من الإنترنت أو رابط ngrok."
+                else "Hint: Network or server unreachable. Check your connection or ngrok URL."
+            combined.contains("SecurityException", true) || combined.contains("Permission", true) ->
+                if (isArabic) "تلميح: يرجى منح الصلاحية المطلوبة من إعدادات النظام ثم إعادة المحاولة."
+                else "Hint: Grant the required permission in system settings and retry."
+            else -> null
+        }
+    }
     val confirmTitle = if (isArabic) "تأكيد مسح البيانات المحلية" else "Reset local data?"
     val confirmBody = if (isArabic) {
         "سيتم مسح البيانات المحلية المخزّنة فقط (الإعدادات واللقطة المحلية) ثم إعادة فتح التطبيق بحالة نظيفة."
@@ -204,8 +227,38 @@ fun CrashDiagnosticScreen(
                         ) {
                             DiagnosticRow(label = sourceLabel, value = report.source)
                             DiagnosticRow(label = timeLabel, value = formattedTime)
+                            DiagnosticRow(
+                                label = if (isArabic) "الجهاز والنظام" else "Device & OS",
+                                value = "${Build.MANUFACTURER} ${Build.MODEL} • Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})"
+                            )
                             DiagnosticRow(label = typeLabel, value = report.type, isMonospace = true)
                             DiagnosticRow(label = messageLabel, value = report.message, isError = true)
+                        }
+                    }
+
+                    if (diagnosisHint != null) {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = colors.primary.copy(alpha = 0.12f)),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Lightbulb,
+                                    contentDescription = null,
+                                    tint = colors.primary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Text(
+                                    text = diagnosisHint,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.onSurface
+                                )
+                            }
                         }
                     }
 
@@ -262,6 +315,28 @@ fun CrashDiagnosticScreen(
                         Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(text = copyLabel, fontWeight = FontWeight.SemiBold)
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                val share = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_SUBJECT, "Digital Chat Crash Report")
+                                    putExtra(Intent.EXTRA_TEXT, report.formatForCopy())
+                                }
+                                context.startActivity(Intent.createChooser(share, shareLabel))
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("share_crash_button"),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(text = shareLabel, fontWeight = FontWeight.SemiBold)
                     }
 
                     OutlinedButton(

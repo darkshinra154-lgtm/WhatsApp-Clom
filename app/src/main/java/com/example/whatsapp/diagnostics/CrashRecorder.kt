@@ -51,13 +51,29 @@ object CrashRecorder {
     @Volatile
     private var installed = false
 
+    private fun isHarmlessProfileInstallerCrash(threadName: String, throwable: Throwable): Boolean {
+        val stack = throwable.stackTrace.joinToString("\n") { "${it.className}.${it.methodName}" }
+        val isProfile = stack.contains("androidx.profileinstaller.ProfileInstallerInitializer") ||
+            stack.contains("androidx.profileinstaller.ProfileInstaller.writeProfile")
+        val isFutureClass = throwable is NoClassDefFoundError &&
+            (throwable.message?.contains("AbstractResolvableFuture") == true ||
+                throwable.message?.contains("ListenableFuture") == true)
+        return isProfile && isFutureClass && threadName != "main"
+    }
+
     fun installGlobalHandler(application: Application) {
         if (installed) return
         synchronized(this) {
             if (installed) return
             val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
             Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+                val suppress = runCatching { isHarmlessProfileInstallerCrash(thread.name, throwable) }
+                    .getOrDefault(false)
                 try {
+                    if (suppress) {
+                        Log.w(TAG, "Ignored non-fatal ProfileInstaller error on ${thread.name}", throwable)
+                        return@setDefaultUncaughtExceptionHandler
+                    }
                     Log.e(TAG, "Uncaught exception on thread ${thread.name}", throwable)
                     record(
                         context = application,
@@ -67,7 +83,9 @@ object CrashRecorder {
                 } catch (_: Throwable) {
                     // Never mask original exception inside handler
                 } finally {
-                    previousHandler?.uncaughtException(thread, throwable)
+                    if (!suppress) {
+                        previousHandler?.uncaughtException(thread, throwable)
+                    }
                 }
             }
             installed = true

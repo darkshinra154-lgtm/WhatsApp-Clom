@@ -155,4 +155,9 @@ dependencies {
 
     // Biometric prompt authentication
     implementation("androidx.biometric:biometric:1.1.0")
+
+    // Explicit concurrent-futures & listenablefuture to prevent AbstractResolvableFuture NoClassDefFoundError
+    implementation("androidx.concurrent:concurrent-futures:1.2.0")
+    implementation("androidx.concurrent:concurrent-futures-ktx:1.2.0")
+    implementation("com.google.guava:listenablefuture:1.0")
 }

@@ -19,3 +19,9 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Prevent NoClassDefFoundError for AbstractResolvableFuture / ListenableFuture / ProfileInstaller
+-keep class androidx.concurrent.futures.** { *; }
+-keep class com.google.common.util.concurrent.ListenableFuture { *; }
+-dontwarn com.google.common.util.concurrent.ListenableFuture
+-keep class androidx.profileinstaller.** { *; }

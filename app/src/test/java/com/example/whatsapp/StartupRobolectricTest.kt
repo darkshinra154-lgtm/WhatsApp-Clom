@@ -176,6 +176,7 @@ class StartupRobolectricTest {
         }
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("crash_screen_title").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("share_crash_button").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("copy_crash_button").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("retry_launch_button").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("reset_data_button").performScrollTo().assertIsDisplayed()

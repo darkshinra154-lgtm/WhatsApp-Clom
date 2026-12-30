@@ -124,6 +124,7 @@ fun HomeScreen(
     val colorScheme = MaterialTheme.colorScheme
     val snapshot by platformViewModel.snapshot.collectAsState()
     val typingUsers by platformViewModel.typingUsers.collectAsState()
+    val serverOnline by platformViewModel.serverOnline.collectAsState()
 
     var searchText by remember { mutableStateOf("") }
     var activeFilter by remember { mutableStateOf(ChatFilter.ALL) }
@@ -216,13 +217,48 @@ fun HomeScreen(
                         .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = colorScheme.primary,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.app_name),
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Surface(
+                            onClick = { navHostController.navigate(Routes.ServerConnectionScreen.route) },
+                            shape = RoundedCornerShape(50),
+                            color = if (serverOnline) colorScheme.primary.copy(alpha = 0.14f) else colorScheme.surfaceVariant,
+                            modifier = Modifier.testTag("home_server_status_pill")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(if (serverOnline) colorScheme.primary else colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
+                                )
+                                Text(
+                                    text = if (serverOnline) {
+                                        if (strings.isRtl) "متصل" else "Live"
+                                    } else {
+                                        if (strings.isRtl) "محلي" else "Local"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (serverOnline) colorScheme.primary else colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
                     IconButton(
                         onClick = { navHostController.navigate(Routes.LanguagePickerScreen.route) },
                         modifier = Modifier.testTag("home_language_button")
@@ -414,13 +450,19 @@ fun HomeScreen(
                         .padding(horizontal = 16.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    val visibleChats = snapshot.chats.values.filter { !blockedIds.contains(it.chatId) }
+                    val unreadCount = visibleChats.count { !it.isArchived && !it.isLocked && it.unreadCount > 0 }
+                    val favCount = visibleChats.count { !it.isArchived && !it.isLocked && it.isFavorite }
+                    val groupCount = visibleChats.count { !it.isArchived && !it.isLocked && it.isGroup }
+                    val archivedCount = visibleChats.count { it.isArchived }
+                    val lockedCount = visibleChats.count { it.isLocked }
                     val chips = listOf(
                         ChatFilter.ALL to strings.filterAll,
-                        ChatFilter.UNREAD to strings.filterUnread,
-                        ChatFilter.FAVORITES to strings.filterFavorites,
-                        ChatFilter.GROUPS to strings.filterGroups,
-                        ChatFilter.ARCHIVED to strings.filterArchived,
-                        ChatFilter.LOCKED to strings.filterLocked
+                        ChatFilter.UNREAD to (if (unreadCount > 0) "${strings.filterUnread} ($unreadCount)" else strings.filterUnread),
+                        ChatFilter.FAVORITES to (if (favCount > 0) "${strings.filterFavorites} ($favCount)" else strings.filterFavorites),
+                        ChatFilter.GROUPS to (if (groupCount > 0) "${strings.filterGroups} ($groupCount)" else strings.filterGroups),
+                        ChatFilter.ARCHIVED to (if (archivedCount > 0) "${strings.filterArchived} ($archivedCount)" else strings.filterArchived),
+                        ChatFilter.LOCKED to (if (lockedCount > 0) "${strings.filterLocked} ($lockedCount)" else strings.filterLocked)
                     )
                     chips.forEach { (filter, label) ->
                         FilterChip(
