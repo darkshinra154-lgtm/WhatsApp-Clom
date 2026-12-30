@@ -1,6 +1,9 @@
 package com.example.whatsapp.presentation.updatescreen
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -37,10 +40,16 @@ import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.outlined.Verified
 import androidx.compose.material.icons.outlined.Visibility
+import androidx.core.content.ContextCompat
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -75,6 +84,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -88,8 +100,10 @@ import coil.compose.AsyncImage
 import com.example.whatsapp.localization.LocalAppStrings
 import com.example.whatsapp.models.StatusEntity
 import com.example.whatsapp.presentation.bottomnavigation.BottomNavigationBar
-import com.example.whatsapp.presentation.components.AnimatedEmptyStateCard
+import com.example.whatsapp.presentation.chatscreen.components.VoicePlayerHelper
+import com.example.whatsapp.presentation.chatscreen.components.VoiceRecorderHelper
 import com.example.whatsapp.presentation.chatscreen.components.formatClockTime
+import com.example.whatsapp.presentation.components.AnimatedEmptyStateCard
 import com.example.whatsapp.presentation.navigation.Routes
 import com.example.whatsapp.presentation.viewmodels.PlatformViewModel
 import kotlinx.coroutines.delay
@@ -101,25 +115,47 @@ fun UpdateScreen(
     platformViewModel: PlatformViewModel
 ) {
     val strings = LocalAppStrings.current
+    val context = LocalContext.current
     val snapshot by platformViewModel.snapshot.collectAsStateWithLifecycle()
     val colorScheme = MaterialTheme.colorScheme
 
     var searchVisible by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+    var selectedCategoryFilter by remember { mutableStateOf("All") }
     var showTextStatusDialog by remember { mutableStateOf(false) }
+    var showVoiceStatusDialog by remember { mutableStateOf(false) }
     var showCreateChannelDialog by remember { mutableStateOf(false) }
     var viewerStartIndex by remember { mutableStateOf<Int?>(null) }
+
+    val channelCategories = remember { listOf("All", "General", "News", "Tech", "Business", "Lifestyle") }
 
     val activeStatuses = remember(snapshot.statuses) {
         val now = System.currentTimeMillis()
         snapshot.statuses.filter { it.expiresAt > now }
     }
 
-    val filteredChannels = remember(snapshot.channels, searchQuery) {
-        if (searchQuery.isBlank()) snapshot.channels
-        else snapshot.channels.filter {
-            it.name.contains(searchQuery, ignoreCase = true) ||
-                it.description.contains(searchQuery, ignoreCase = true)
+    val filteredChannels = remember(snapshot.channels, searchQuery, selectedCategoryFilter) {
+        snapshot.channels.filter { ch ->
+            val matchesCategory = selectedCategoryFilter == "All" ||
+                ch.category.equals(selectedCategoryFilter, ignoreCase = true)
+            val matchesSearch = searchQuery.isBlank() ||
+                ch.name.contains(searchQuery, ignoreCase = true) ||
+                ch.description.contains(searchQuery, ignoreCase = true)
+            matchesCategory && matchesSearch
+        }
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            showVoiceStatusDialog = true
+        } else {
+            Toast.makeText(
+                context,
+                if (strings.isRtl) "يلزم إذن الميكروفون لتسجيل حالة صوتية" else "Microphone permission is required for voice status",
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
@@ -184,6 +220,27 @@ fun UpdateScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalAlignment = Alignment.End
             ) {
+                FloatingActionButton(
+                    onClick = {
+                        val hasPerm = ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.RECORD_AUDIO
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (hasPerm) {
+                            showVoiceStatusDialog = true
+                        } else {
+                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    },
+                    containerColor = colorScheme.tertiaryContainer,
+                    contentColor = colorScheme.onTertiaryContainer,
+                    modifier = Modifier.testTag("add_voice_status_fab")
+                ) {
+                    Icon(
+                        Icons.Outlined.Mic,
+                        contentDescription = if (strings.isRtl) "حالة صوتية" else "Voice status"
+                    )
+                }
                 FloatingActionButton(
                     onClick = { showTextStatusDialog = true },
                     containerColor = colorScheme.secondaryContainer,
@@ -382,6 +439,19 @@ fun UpdateScreen(
                             Text(strings.createChannel, maxLines = 1)
                         }
                     }
+                    if (snapshot.channels.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(channelCategories, key = { it }) { cat ->
+                                FilterChip(
+                                    selected = selectedCategoryFilter == cat,
+                                    onClick = { selectedCategoryFilter = cat },
+                                    label = { Text(cat, maxLines = 1) },
+                                    modifier = Modifier.testTag("channel_filter_${cat.lowercase()}")
+                                )
+                            }
+                        }
+                    }
                 }
 
                 // Channels list
@@ -444,6 +514,14 @@ fun UpdateScreen(
                                         overflow = TextOverflow.Ellipsis,
                                         color = colorScheme.onSurface
                                     )
+                                    if (channel.isVerified) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Verified,
+                                            contentDescription = if (strings.isRtl) "موثقة" else "Verified",
+                                            tint = colorScheme.primary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
                                     if (channel.isMuted) {
                                         Icon(
                                             imageVector = Icons.Outlined.NotificationsOff,
@@ -454,7 +532,7 @@ fun UpdateScreen(
                                     }
                                 }
                                 Text(
-                                    text = "${channel.followersCount} ${strings.followers}",
+                                    text = "${channel.category} • ${channel.followersCount} ${strings.followers}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colorScheme.onSurfaceVariant
                                 )
@@ -610,6 +688,8 @@ fun UpdateScreen(
     if (showCreateChannelDialog) {
         var name by remember { mutableStateOf("") }
         var desc by remember { mutableStateOf("") }
+        var selectedCategory by remember { mutableStateOf("General") }
+        val categories = listOf("General", "News", "Tech", "Business", "Lifestyle")
         AlertDialog(
             onDismissRequest = { showCreateChannelDialog = false },
             title = { Text(strings.createChannel) },
@@ -631,13 +711,51 @@ fun UpdateScreen(
                         maxLines = 3,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        categories.take(3).forEach { cat ->
+                            Surface(
+                                color = if (selectedCategory == cat) colorScheme.primaryContainer else colorScheme.surfaceVariant,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.clickable { selectedCategory = cat }
+                            ) {
+                                Text(
+                                    text = cat,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (selectedCategory == cat) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        categories.drop(3).forEach { cat ->
+                            Surface(
+                                color = if (selectedCategory == cat) colorScheme.primaryContainer else colorScheme.surfaceVariant,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.clickable { selectedCategory = cat }
+                            ) {
+                                Text(
+                                    text = cat,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (selectedCategory == cat) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             },
             confirmButton = {
                 Button(
                     enabled = name.isNotBlank(),
                     onClick = {
-                        platformViewModel.createChannel(name, desc)
+                        platformViewModel.createChannel(name, desc, selectedCategory)
                         showCreateChannelDialog = false
                     },
                     modifier = Modifier.testTag("confirm_create_channel_button")
@@ -653,6 +771,22 @@ fun UpdateScreen(
         )
     }
 
+    // Voice status recorder dialog
+    if (showVoiceStatusDialog) {
+        VoiceStatusRecorderDialog(
+            onDismiss = { showVoiceStatusDialog = false },
+            onPublish = { audioPath, durationSec, bgHex, audience ->
+                platformViewModel.addVoiceStatus(
+                    audioUri = audioPath,
+                    durationSec = durationSec,
+                    backgroundHex = bgHex,
+                    audience = audience
+                )
+                showVoiceStatusDialog = false
+            }
+        )
+    }
+
     // Fullscreen Status Viewer
     viewerStartIndex?.let { startIdx ->
         if (activeStatuses.isNotEmpty()) {
@@ -662,6 +796,7 @@ fun UpdateScreen(
                 onDismiss = { viewerStartIndex = null },
                 onMarkViewed = { platformViewModel.markStatusViewed(it) },
                 onReact = { id, emoji -> platformViewModel.reactToStatus(id, emoji) },
+                onReply = { id, reply -> platformViewModel.replyToStatus(id, reply) },
                 onDelete = { id ->
                     platformViewModel.deleteStatus(id)
                     viewerStartIndex = null
@@ -669,6 +804,162 @@ fun UpdateScreen(
             )
         }
     }
+}
+
+@Composable
+private fun VoiceStatusRecorderDialog(
+    onDismiss: () -> Unit,
+    onPublish: (audioPath: String, durationSec: Int, bgHex: Long, audience: String) -> Unit
+) {
+    val strings = LocalAppStrings.current
+    val context = LocalContext.current
+    val colorScheme = MaterialTheme.colorScheme
+    val recorder = remember { VoiceRecorderHelper(context) }
+    val palette = listOf(0xFF065F46L, 0xFF047857L, 0xFF1D4ED8L, 0xFF7C3AEDL)
+    var selectedColor by remember { mutableLongStateOf(palette.first()) }
+    var isRecording by remember { mutableStateOf(false) }
+    var elapsedSec by remember { mutableIntStateOf(0) }
+    var recordedPath by remember { mutableStateOf<String?>(null) }
+    var recordedDuration by remember { mutableIntStateOf(0) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (isRecording) recorder.cancelRecording()
+        }
+    }
+
+    LaunchedEffect(isRecording) {
+        if (isRecording) {
+            elapsedSec = 0
+            while (isRecording && elapsedSec < 30) {
+                delay(1000L)
+                elapsedSec += 1
+            }
+            if (isRecording && elapsedSec >= 30) {
+                recorder.stopRecording()?.let { (file, dur) ->
+                    recordedPath = file.absolutePath
+                    recordedDuration = dur
+                }
+                isRecording = false
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = {
+            if (isRecording) recorder.cancelRecording()
+            onDismiss()
+        },
+        title = { Text(if (strings.isRtl) "حالة صوتية" else "Voice Status") },
+        text = {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(104.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(selectedColor)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = if (isRecording) Icons.Outlined.Stop else Icons.Outlined.Mic,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(34.dp)
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = when {
+                                isRecording -> "${elapsedSec}s / 30s"
+                                recordedPath != null -> "${recordedDuration}s ${if (strings.isRtl) "جاهز للنشر" else "ready"}"
+                                else -> if (strings.isRtl) "اضغط لبدء التسجيل" else "Tap to start recording"
+                            },
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    palette.forEach { hex ->
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(Color(hex))
+                                .border(
+                                    width = if (selectedColor == hex) 3.dp else 0.dp,
+                                    color = if (selectedColor == hex) colorScheme.onSurface else Color.Transparent,
+                                    shape = CircleShape
+                                )
+                                .clickable { selectedColor = hex }
+                        )
+                    }
+                }
+                FilledTonalButton(
+                    onClick = {
+                        if (!isRecording) {
+                            val file = recorder.startRecording()
+                            if (file != null) {
+                                recordedPath = null
+                                isRecording = true
+                            } else {
+                                Toast.makeText(
+                                    context,
+                                    if (strings.isRtl) "تعذّر بدء التسجيل" else "Unable to start recording",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        } else {
+                            recorder.stopRecording()?.let { (file, dur) ->
+                                recordedPath = file.absolutePath
+                                recordedDuration = dur
+                            }
+                            isRecording = false
+                        }
+                    },
+                    modifier = Modifier.testTag("voice_status_record_toggle")
+                ) {
+                    Icon(
+                        imageVector = if (isRecording) Icons.Outlined.Stop else Icons.Outlined.Mic,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        if (isRecording) {
+                            if (strings.isRtl) "إيقاف" else "Stop"
+                        } else {
+                            if (strings.isRtl) "تسجيل" else "Record"
+                        }
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !isRecording && recordedPath != null,
+                onClick = {
+                    recordedPath?.let { path ->
+                        onPublish(path, recordedDuration.coerceAtLeast(1), selectedColor, "contacts")
+                    }
+                },
+                modifier = Modifier.testTag("publish_voice_status_button")
+            ) {
+                Text(strings.send)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = {
+                if (isRecording) recorder.cancelRecording()
+                onDismiss()
+            }) { Text(strings.cancel) }
+        }
+    )
 }
 
 @Composable
@@ -696,6 +987,30 @@ private fun StatusStoryCard(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
+            } else if (!status.audioUri.isNullOrBlank()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(status.backgroundHex))
+                        .padding(10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = Icons.Outlined.Mic,
+                            contentDescription = status.authorName,
+                            tint = Color.White,
+                            modifier = Modifier.size(30.dp)
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "${status.audioDurationSec}s",
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
             } else {
                 Box(
                     modifier = Modifier
@@ -745,16 +1060,26 @@ private fun StatusViewerDialog(
     onDismiss: () -> Unit,
     onMarkViewed: (String) -> Unit,
     onReact: (String, String) -> Unit,
+    onReply: (String, String) -> Unit,
     onDelete: (String) -> Unit
 ) {
     val strings = LocalAppStrings.current
     var currentIndex by remember { mutableIntStateOf(startIndex) }
     var progress by remember { mutableFloatStateOf(0f) }
     var paused by remember { mutableStateOf(false) }
+    var replyText by remember { mutableStateOf("") }
+    val voicePlayer = remember { VoicePlayerHelper() }
+    var isVoicePlaying by remember { mutableStateOf(false) }
 
     val current = statuses.getOrNull(currentIndex) ?: return
 
+    DisposableEffect(Unit) {
+        onDispose { voicePlayer.stop() }
+    }
+
     LaunchedEffect(current.id) {
+        voicePlayer.stop()
+        isVoicePlaying = false
         onMarkViewed(current.id)
         progress = 0f
     }
@@ -885,8 +1210,56 @@ private fun StatusViewerDialog(
                 }
             }
 
-            // Center text
-            if (current.text.isNotBlank()) {
+            // Center text or voice status playback pill
+            if (!current.audioUri.isNullOrBlank()) {
+                Surface(
+                    color = Color.Black.copy(alpha = 0.35f),
+                    shape = RoundedCornerShape(28.dp),
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(horizontal = 32.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        IconButton(
+                            onClick = {
+                                val path = current.audioUri
+                                val playing = voicePlayer.playOrPause(
+                                    path = path,
+                                    onProgress = {},
+                                    onCompleted = { isVoicePlaying = false }
+                                )
+                                isVoicePlaying = playing
+                            },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.22f))
+                                .testTag("status_voice_play_button")
+                        ) {
+                            Icon(
+                                imageVector = if (isVoicePlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                                contentDescription = if (isVoicePlaying) "Pause" else "Play",
+                                tint = Color.White
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Outlined.Mic,
+                            contentDescription = null,
+                            tint = Color.White
+                        )
+                        Text(
+                            text = "${current.audioDurationSec}s",
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            } else if (current.text.isNotBlank()) {
                 Text(
                     text = current.text,
                     color = Color.White,
@@ -938,10 +1311,46 @@ private fun StatusViewerDialog(
                     )
                     Text(
                         text = "${current.viewsCount} ${strings.views}" +
-                            if (current.reactions.isNotEmpty()) " • ${current.reactions.takeLast(5).joinToString(" ")}" else "",
+                            (if (current.reactions.isNotEmpty()) " • ${current.reactions.takeLast(5).joinToString(" ")}" else "") +
+                            (if (current.replies.isNotEmpty()) " • ${current.replies.size} ${if (strings.isRtl) "رد" else "replies"}" else ""),
                         color = Color.White,
                         style = MaterialTheme.typography.labelLarge
                     )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .imePadding(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = replyText,
+                        onValueChange = {
+                            replyText = it
+                            paused = it.isNotBlank()
+                        },
+                        placeholder = { Text(if (strings.isRtl) "رد على الحالة..." else "Reply to status...") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(24.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .background(Color.Black.copy(alpha = 0.35f), RoundedCornerShape(24.dp))
+                            .testTag("status_reply_input")
+                    )
+                    Button(
+                        enabled = replyText.isNotBlank(),
+                        onClick = {
+                            onReply(current.id, replyText)
+                            replyText = ""
+                            paused = false
+                        },
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("status_reply_send_button")
+                    ) {
+                        Text(strings.send)
+                    }
                 }
             }
         }

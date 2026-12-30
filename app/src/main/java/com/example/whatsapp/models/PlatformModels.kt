@@ -40,7 +40,8 @@ data class GroupPermissions(
     val membersCanEditInfo: Boolean = false,
     val membersCanAddMembers: Boolean = true,
     val membersCanCreatePolls: Boolean = true,
-    val membersCanPinMessages: Boolean = false
+    val membersCanPinMessages: Boolean = false,
+    val requireJoinApproval: Boolean = false
 )
 
 @Serializable
@@ -48,7 +49,25 @@ data class GroupMember(
     val id: String,
     val name: String,
     val role: GroupRole = GroupRole.MEMBER,
-    val tag: String = ""
+    val tag: String = "",
+    val isMuted: Boolean = false
+)
+
+@Serializable
+data class GroupJoinRequest(
+    val id: String,
+    val userId: String,
+    val name: String,
+    val note: String = "",
+    val requestedAt: Long = System.currentTimeMillis()
+)
+
+@Serializable
+data class GroupBannedMember(
+    val userId: String,
+    val name: String,
+    val reason: String = "",
+    val bannedAt: Long = System.currentTimeMillis()
 )
 
 @Serializable
@@ -60,7 +79,11 @@ data class GroupEntity(
     val createdAt: Long = System.currentTimeMillis(),
     val ownerId: String = "me",
     val members: List<GroupMember> = emptyList(),
-    val permissions: GroupPermissions = GroupPermissions()
+    val permissions: GroupPermissions = GroupPermissions(),
+    val slowModeSeconds: Int = 0,
+    val joinRequests: List<GroupJoinRequest> = emptyList(),
+    val bannedMembers: List<GroupBannedMember> = emptyList(),
+    val lastMemberMessageAt: Map<String, Long> = emptyMap()
 )
 
 @Serializable
@@ -78,7 +101,10 @@ data class ChatMeta(
     val isLocked: Boolean = false,
     val autoTranslate: Boolean = false,
     val disappearingSeconds: Long = 0L,
-    val labelIds: List<String> = emptyList()
+    val labelIds: List<String> = emptyList(),
+    val draftText: String = "",
+    val lastSeenAt: Long = 0L,
+    val isOnline: Boolean = false
 )
 
 @Serializable
@@ -99,7 +125,10 @@ data class ChannelPost(
     val text: String,
     val timestamp: Long = System.currentTimeMillis(),
     val reactions: Map<String, Int> = emptyMap(),
-    val userReaction: String? = null
+    val userReaction: String? = null,
+    val pollQuestion: String? = null,
+    val pollOptions: List<String> = emptyList(),
+    val pollVotes: Map<String, List<String>> = emptyMap()
 )
 
 @Serializable
@@ -107,6 +136,8 @@ data class ChannelEntity(
     val id: String,
     val name: String,
     val description: String = "",
+    val category: String = "General",
+    val isVerified: Boolean = false,
     val followersCount: Int = 0,
     val isFollowing: Boolean = false,
     val isMuted: Boolean = false,
@@ -121,13 +152,17 @@ data class StatusEntity(
     val authorName: String,
     val text: String = "",
     val imageUri: String? = null,
+    val audioUri: String? = null,
+    val audioDurationSec: Int = 0,
     val backgroundHex: Long = 0xFF008169,
     val createdAt: Long = System.currentTimeMillis(),
     val expiresAt: Long = System.currentTimeMillis() + 86_400_000L,
     val audience: String = "contacts",
+    val excludedIds: List<String> = emptyList(),
     val viewsCount: Int = 0,
     val isViewedByMe: Boolean = false,
     val reactions: List<String> = emptyList(),
+    val replies: List<String> = emptyList(),
     val avatarResName: String = "profile_placeholder"
 )
 
@@ -321,7 +356,26 @@ data class AppSettings(
     val awayText: String = "We are currently away and will reply during working hours.",
     val awaySchedule: String = "18:00–09:00",
     val serverUrl: String = "",
-    val serverSyncEnabled: Boolean = false
+    val serverSyncEnabled: Boolean = false,
+    val biometricLockEnabled: Boolean = true
+)
+
+@Serializable
+enum class ScheduledMessageStatus {
+    SCHEDULED,
+    SENT,
+    CANCELLED
+}
+
+@Serializable
+data class ScheduledMessage(
+    val id: String,
+    val chatId: String,
+    val chatName: String,
+    val text: String,
+    val scheduledFor: Long,
+    val status: ScheduledMessageStatus = ScheduledMessageStatus.SCHEDULED,
+    val createdAt: Long = System.currentTimeMillis()
 )
 
 @Serializable
@@ -329,6 +383,7 @@ data class PlatformSnapshot(
     val settings: AppSettings = AppSettings(),
     val chats: Map<String, ChatMeta> = emptyMap(),
     val messages: Map<String, List<Message>> = emptyMap(),
+    val scheduledMessages: List<ScheduledMessage> = emptyList(),
     val groups: List<GroupEntity> = emptyList(),
     val communities: List<CommunityEntity> = emptyList(),
     val channels: List<ChannelEntity> = emptyList(),

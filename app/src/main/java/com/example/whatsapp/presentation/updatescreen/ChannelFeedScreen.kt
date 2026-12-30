@@ -28,18 +28,23 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material.icons.outlined.Poll
+import androidx.compose.material.icons.outlined.Verified
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -73,6 +78,7 @@ fun ChannelFeedScreen(
     val colorScheme = MaterialTheme.colorScheme
 
     var draftPost by remember { mutableStateOf("") }
+    var showPollDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         containerColor = colorScheme.background,
@@ -109,16 +115,29 @@ fun ChannelFeedScreen(
                         }
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
-                            Text(
-                                text = channel?.name ?: strings.channels,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = channel?.name ?: strings.channels,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (channel?.isVerified == true) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Verified,
+                                        contentDescription = "Verified",
+                                        tint = colorScheme.primary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
                             if (channel != null) {
                                 Text(
-                                    text = "${channel.followersCount} ${strings.followers}",
+                                    text = "${channel.category} • ${channel.followersCount} ${strings.followers}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colorScheme.onSurfaceVariant
                                 )
@@ -162,6 +181,18 @@ fun ChannelFeedScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        IconButton(
+                            onClick = { showPollDialog = true },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("channel_new_poll_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Poll,
+                                contentDescription = if (strings.isRtl) "إنشاء استطلاع" else "Create Poll",
+                                tint = colorScheme.primary
+                            )
+                        }
                         OutlinedTextField(
                             value = draftPost,
                             onValueChange = { draftPost = it },
@@ -288,10 +319,49 @@ fun ChannelFeedScreen(
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Text(
-                                    text = post.text,
+                                    text = post.pollQuestion ?: post.text,
                                     style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = if (post.pollOptions.isNotEmpty()) FontWeight.SemiBold else FontWeight.Normal,
                                     color = colorScheme.onSurface
                                 )
+                                if (post.pollOptions.isNotEmpty()) {
+                                    val totalVotes = post.pollVotes.values.sumOf { it.size }.coerceAtLeast(1)
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        post.pollOptions.forEach { opt ->
+                                            val voters = post.pollVotes[opt].orEmpty()
+                                            val votedByMe = voters.contains("me")
+                                            val pct = voters.size.toFloat() / totalVotes.toFloat()
+                                            Surface(
+                                                color = if (votedByMe) colorScheme.primaryContainer.copy(alpha = 0.6f)
+                                                else colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                                shape = RoundedCornerShape(12.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable {
+                                                        platformViewModel.voteChannelPoll(channel.id, post.id, opt)
+                                                    }
+                                            ) {
+                                                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween
+                                                    ) {
+                                                        Text(opt, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                                        Text("${voters.size}", style = MaterialTheme.typography.labelMedium, color = colorScheme.primary)
+                                                    }
+                                                    Spacer(modifier = Modifier.height(6.dp))
+                                                    LinearProgressIndicator(
+                                                        progress = { pct },
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .height(6.dp)
+                                                            .clip(RoundedCornerShape(3.dp))
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                                 Text(
                                     text = formatClockTime(post.timestamp),
                                     style = MaterialTheme.typography.labelSmall,
@@ -334,5 +404,46 @@ fun ChannelFeedScreen(
                 }
             }
         }
+    }
+
+    if (showPollDialog && channel != null) {
+        var question by remember { mutableStateOf("") }
+        var optionsRaw by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showPollDialog = false },
+            title = { Text(if (strings.isRtl) "استطلاع رأي للقناة" else "Channel Poll") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = question,
+                        onValueChange = { question = it },
+                        label = { Text(if (strings.isRtl) "السؤال" else "Question") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = optionsRaw,
+                        onValueChange = { optionsRaw = it },
+                        label = { Text(if (strings.isRtl) "الخيارات (كل خيار بسطر)" else "Options (one per line)") },
+                        minLines = 3,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = question.isNotBlank() && optionsRaw.lines().count { it.isNotBlank() } >= 2,
+                    onClick = {
+                        platformViewModel.publishChannelPoll(channel.id, question, optionsRaw.lines())
+                        showPollDialog = false
+                    }
+                ) {
+                    Text(strings.publishPost)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPollDialog = false }) { Text(strings.cancel) }
+            }
+        )
     }
 }

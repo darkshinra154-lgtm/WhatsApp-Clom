@@ -2,7 +2,7 @@ import http from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { loadConfig } from './config.js';
 import { RealtimeHub } from './realtime.js';
-import { createRouter } from './routes.js';
+import { createRouter, dispatchDueScheduled } from './routes.js';
 import { JsonStore } from './store.js';
 import { createRateLimiter } from './validation.js';
 
@@ -51,6 +51,16 @@ export function createAppServer(env = process.env) {
       }
     }
   });
+
+  const schedulerTimer = setInterval(() => {
+    try {
+      dispatchDueScheduled({ store, realtime });
+    } catch (err) {
+      console.error('[digital-chat] Scheduler error:', err);
+    }
+  }, 5000);
+  if (typeof schedulerTimer.unref === 'function') schedulerTimer.unref();
+  server.on('close', () => clearInterval(schedulerTimer));
 
   return { server, config, store, realtime };
 }

@@ -162,3 +162,157 @@ test('upload enforces MIME allowlist and serves saved files safely', async () =>
   assert.equal(dl.status, 200);
   assert.equal(await dl.text(), 'hello digital chat');
 });
+
+test('scheduled messages create list and cancel cleanly', async () => {
+  const futureTs = Date.now() + 60_000;
+  const create = await api('/api/scheduled', {
+    method: 'POST',
+    token: ownerToken,
+    body: { chatId: createdChatId, message: 'Reminder later', scheduledFor: futureTs },
+  });
+  assert.equal(create.status, 201);
+  const schId = create.json.scheduledMessage.id;
+  assert.equal(create.json.scheduledMessage.status, 'SCHEDULED');
+
+  const list = await api('/api/scheduled', { token: ownerToken });
+  assert.equal(list.status, 200);
+  assert.ok(list.json.scheduledMessages.some((s) => s.id === schId));
+
+  // Second user must not cancel owner's scheduled message
+  const badDel = await api(`/api/scheduled/${schId}`, { method: 'DELETE', token: secondToken });
+  assert.equal(badDel.status, 403);
+
+  const del = await api(`/api/scheduled/${schId}`, { method: 'DELETE', token: ownerToken });
+  assert.equal(del.status, 200);
+  assert.equal(del.json.scheduledMessage.status, 'CANCELLED');
+});
+
+test('group moderation enforces join approval, slow mode, mute, ban and unban', async () => {
+  const grpRes = await api('/api/groups', {
+    method: 'POST',
+    token: ownerToken,
+    body: { name: 'Moderated Group', requireJoinApproval: true },
+  });
+  assert.equal(grpRes.status, 201);
+  const groupId = grpRes.json.group.id;
+
+  // Set slow mode 30s
+  const settingsRes = await api(`/api/groups/${groupId}/settings`, {
+    method: 'PATCH',
+    token: ownerToken,
+    body: { slowModeSeconds: 30 },
+  });
+  assert.equal(settingsRes.status, 200);
+  assert.equal(settingsRes.json.group.slowModeSeconds, 30);
+
+  // Regular member requests to join
+  const jrRes = await api(`/api/groups/${groupId}/join-requests`, {
+    method: 'POST',
+    token: secondToken,
+    body: { note: 'Please let me in' },
+  });
+  assert.equal(jrRes.status, 201);
+  assert.equal(jrRes.json.pending, true);
+  const reqId = jrRes.json.request.id;
+
+  // Approve join request
+  const approve = await api(`/api/groups/${groupId}/join-requests/${reqId}/approve`, {
+    method: 'POST',
+    token: ownerToken,
+  });
+  assert.equal(approve.status, 200);
+  const secondUserId = jrRes.json.request.userId;
+
+  // First message succeeds, second immediately blocked by slow mode (429)
+  const msg1 = await api(`/api/chats/${groupId}/messages`, {
+    method: 'POST',
+    token: secondToken,
+    body: { message: 'Hello group' },
+  });
+  assert.equal(msg1.status, 201);
+  const msg2 = await api(`/api/chats/${groupId}/messages`, {
+    method: 'POST',
+    token: secondToken,
+    body: { message: 'Spam too fast' },
+  });
+  assert.equal(msg2.status, 429);
+
+  // Mute blocks member
+  const mute = await api(`/api/groups/${groupId}/members/${secondUserId}/mute`, {
+    method: 'POST',
+    token: ownerToken,
+  });
+  assert.equal(mute.status, 200);
+  const mutedSend = await api(`/api/chats/${groupId}/messages`, {
+    method: 'POST',
+    token: secondToken,
+    body: { message: 'While muted' },
+  });
+  assert.equal(mutedSend.status, 403);
+
+  // Ban removes member and blocks re-request; unban clears ban
+  const ban = await api(`/api/groups/${groupId}/members/${secondUserId}/ban`, {
+    method: 'POST',
+    token: ownerToken,
+    body: { reason: 'Rule violation' },
+  });
+  assert.equal(ban.status, 200);
+  const bannedJr = await api(`/api/groups/${groupId}/join-requests`, {
+    method: 'POST',
+    token: secondToken,
+    body: {},
+  });
+  assert.equal(bannedJr.status, 403);
+
+  const unban = await api(`/api/groups/${groupId}/unban/${secondUserId}`, {
+    method: 'POST',
+    token: ownerToken,
+  });
+  assert.equal(unban.status, 200);
+  assert.equal(unban.json.group.bannedMembers.length, 0);
+});
+
+test('statuses support voice metadata and replies, channels support categories and polls', async () => {
+  const stRes = await api('/api/statuses', {
+    method: 'POST',
+    token: ownerToken,
+    body: { audioUrl: '/api/uploads/sample.m4a', audioDurationSec: 12, audience: 'contacts' },
+  });
+  assert.equal(stRes.status, 201);
+  const statusId = stRes.json.status.id;
+
+  const replyRes = await api(`/api/statuses/${statusId}/reply`, {
+    method: 'POST',
+    token: secondToken,
+    body: { text: 'Great voice note!' },
+  });
+  assert.equal(replyRes.status, 201);
+  assert.equal(replyRes.json.status.replies.length, 1);
+
+  const chRes = await api('/api/channels', {
+    method: 'POST',
+    token: ownerToken,
+    body: { name: 'Tech Daily', description: 'News', category: 'Tech' },
+  });
+  assert.equal(chRes.status, 201);
+  assert.equal(chRes.json.channel.category, 'Tech');
+  assert.equal(chRes.json.channel.isVerified, true);
+  const chId = chRes.json.channel.id;
+
+  const pollRes = await api(`/api/channels/${chId}/polls`, {
+    method: 'POST',
+    token: ownerToken,
+    body: { question: 'Best feature?', options: ['SSE', 'Polls'] },
+  });
+  assert.equal(pollRes.status, 201);
+  const postId = pollRes.json.post.id;
+
+  const voteRes = await api(`/api/channels/${chId}/polls/${postId}/vote`, {
+    method: 'POST',
+    token: secondToken,
+    body: { option: 'SSE' },
+  });
+  assert.equal(voteRes.status, 200);
+  assert.equal(voteRes.json.post.pollVotes.SSE.length, 1);
+});
+

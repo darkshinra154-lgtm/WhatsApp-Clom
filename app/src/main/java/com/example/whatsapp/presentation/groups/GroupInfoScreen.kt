@@ -69,6 +69,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.VolumeOff
+import androidx.compose.material.icons.outlined.VolumeUp
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedButton
 import com.example.whatsapp.localization.LocalAppStrings
 import com.example.whatsapp.models.GroupMember
 import com.example.whatsapp.models.GroupRole
@@ -91,6 +102,8 @@ fun GroupInfoScreen(
     var editingMember by remember { mutableStateOf<GroupMember?>(null) }
     var tagInput by remember { mutableStateOf("") }
     var selectedRole by remember { mutableStateOf(GroupRole.MEMBER) }
+    var banReason by remember { mutableStateOf("") }
+    var showBanConfirm by remember { mutableStateOf(false) }
 
     Scaffold(
         containerColor = colorScheme.background,
@@ -415,6 +428,137 @@ fun GroupInfoScreen(
                                     )
                                 }
                             )
+                            HorizontalDivider(color = colorScheme.outlineVariant.copy(alpha = 0.5f))
+                            PermissionSwitchRow(
+                                label = if (strings.isRtl) "موافقة المشرفين قبل الانضمام" else "Require admin approval to join",
+                                checked = perms.requireJoinApproval,
+                                tag = "perm_require_join_approval",
+                                onCheckedChange = {
+                                    platformViewModel.updateGroupPermissions(
+                                        group.id,
+                                        perms.copy(requireJoinApproval = it)
+                                    )
+                                }
+                            )
+                        }
+                    }
+                }
+
+                // Slow Mode Card
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
+                        shape = RoundedCornerShape(20.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Timer,
+                                    contentDescription = if (strings.isRtl) "الوضع البطيء" else "Slow mode",
+                                    tint = colorScheme.primary
+                                )
+                                Text(
+                                    text = if (strings.isRtl) "الوضع البطيء" else "Slow mode",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            val slowOptions = listOf(
+                                0 to (if (strings.isRtl) "إيقاف" else "Off"),
+                                10 to "10s",
+                                30 to "30s",
+                                60 to "1m",
+                                300 to "5m"
+                            )
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(slowOptions, key = { it.first }) { (sec, label) ->
+                                    FilterChip(
+                                        selected = group.slowModeSeconds == sec,
+                                        onClick = { platformViewModel.setGroupSlowMode(group.id, sec) },
+                                        label = { Text(label, maxLines = 1) },
+                                        modifier = Modifier.testTag("slow_mode_chip_$sec")
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Pending Join Requests Card (if any)
+                if (group.joinRequests.isNotEmpty()) {
+                    item {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
+                            shape = RoundedCornerShape(20.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.PersonAdd,
+                                        contentDescription = null,
+                                        tint = colorScheme.primary
+                                    )
+                                    Text(
+                                        text = "${if (strings.isRtl) "طلبات الانضمام" else "Join requests"} (${group.joinRequests.size})",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                group.joinRequests.forEach { req ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = req.name,
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            if (req.note.isNotBlank()) {
+                                                Text(
+                                                    text = req.note,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                        IconButton(
+                                            onClick = { platformViewModel.approveJoinRequest(group.id, req.id) },
+                                            modifier = Modifier.testTag("approve_jr_${req.id}")
+                                        ) {
+                                            Icon(Icons.Outlined.Check, contentDescription = strings.confirm, tint = colorScheme.primary)
+                                        }
+                                        IconButton(
+                                            onClick = { platformViewModel.rejectJoinRequest(group.id, req.id) },
+                                            modifier = Modifier.testTag("reject_jr_${req.id}")
+                                        ) {
+                                            Icon(Icons.Outlined.Close, contentDescription = strings.cancel, tint = colorScheme.error)
+                                        }
+                                    }
+                                    HorizontalDivider(color = colorScheme.outlineVariant.copy(alpha = 0.4f))
+                                }
+                            }
                         }
                     }
                 }
@@ -495,13 +639,27 @@ fun GroupInfoScreen(
                                     }
                                 }
                                 Text(
-                                    text = roleLabel,
+                                    text = if (member.isMuted) {
+                                        "$roleLabel • ${if (strings.isRtl) "مكتوم" else "Muted"}"
+                                    } else roleLabel,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = if (member.role == GroupRole.MEMBER) {
+                                    color = if (member.isMuted) {
+                                        colorScheme.error
+                                    } else if (member.role == GroupRole.MEMBER) {
                                         colorScheme.onSurfaceVariant
                                     } else {
                                         colorScheme.primary
                                     }
+                                )
+                            }
+                            if (member.isMuted) {
+                                Icon(
+                                    imageVector = Icons.Outlined.VolumeOff,
+                                    contentDescription = if (strings.isRtl) "مكتوم" else "Muted",
+                                    tint = colorScheme.error,
+                                    modifier = Modifier
+                                        .padding(end = 4.dp)
+                                        .size(18.dp)
                                 )
                             }
                             IconButton(
@@ -516,6 +674,64 @@ fun GroupInfoScreen(
                                     contentDescription = strings.edit,
                                     tint = colorScheme.onSurfaceVariant
                                 )
+                            }
+                        }
+                    }
+                }
+
+                // Banned Members Card
+                if (group.bannedMembers.isNotEmpty()) {
+                    item {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = colorScheme.surface),
+                            shape = RoundedCornerShape(20.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Block,
+                                        contentDescription = null,
+                                        tint = colorScheme.error
+                                    )
+                                    Text(
+                                        text = "${if (strings.isRtl) "المحظورون" else "Banned members"} (${group.bannedMembers.size})",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                group.bannedMembers.forEach { banned ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(banned.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                                            if (banned.reason.isNotBlank()) {
+                                                Text(
+                                                    banned.reason,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                        TextButton(
+                                            onClick = { platformViewModel.unbanGroupMember(group.id, banned.userId) },
+                                            modifier = Modifier.testTag("unban_${banned.userId}")
+                                        ) {
+                                            Text(if (strings.isRtl) "فك الحظر" else "Unban")
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -569,6 +785,65 @@ fun GroupInfoScreen(
                                 }
                             }
                         }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    group?.let { platformViewModel.toggleMemberMute(it.id, member.id) }
+                                    editingMember = null
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("group_mute_member_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (member.isMuted) Icons.Outlined.VolumeUp else Icons.Outlined.VolumeOff,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    if (member.isMuted) {
+                                        if (strings.isRtl) "إلغاء الكتم" else "Unmute"
+                                    } else {
+                                        if (strings.isRtl) "كتم" else "Mute"
+                                    },
+                                    maxLines = 1
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    group?.let { platformViewModel.removeGroupMember(it.id, member.id) }
+                                    editingMember = null
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("group_remove_member_button")
+                            ) {
+                                Icon(Icons.Outlined.DeleteOutline, null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(if (strings.isRtl) "إزالة" else "Remove", maxLines = 1)
+                            }
+                        }
+                        TextButton(
+                            onClick = {
+                                banReason = ""
+                                showBanConfirm = true
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("group_ban_member_button")
+                        ) {
+                            Icon(Icons.Outlined.Block, null, tint = colorScheme.error, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                if (strings.isRtl) "حظر العضو" else "Ban member",
+                                color = colorScheme.error
+                            )
+                        }
                     }
                 }
             },
@@ -594,6 +869,37 @@ fun GroupInfoScreen(
                 }
             }
         )
+
+        if (showBanConfirm) {
+            AlertDialog(
+                onDismissRequest = { showBanConfirm = false },
+                title = { Text(if (strings.isRtl) "حظر ${member.name}" else "Ban ${member.name}") },
+                text = {
+                    OutlinedTextField(
+                        value = banReason,
+                        onValueChange = { banReason = it.take(120) },
+                        label = { Text(if (strings.isRtl) "السبب (اختياري)" else "Reason (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            group?.let { platformViewModel.banGroupMember(it.id, member.id, banReason) }
+                            showBanConfirm = false
+                            editingMember = null
+                        },
+                        modifier = Modifier.testTag("group_confirm_ban_button")
+                    ) {
+                        Text(if (strings.isRtl) "حظر" else "Ban")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showBanConfirm = false }) { Text(strings.cancel) }
+                }
+            )
+        }
     }
 }
 

@@ -20,6 +20,7 @@ function createEmptyDb() {
     quickReplies: {}, // userId -> QuickReply[]
     labels: {},       // userId -> Label[]
     devices: {},      // userId -> LinkedDevice[]
+    scheduledMessages: [], // ScheduledMessage[]
     reports: [],      // Report[]
     auditLogs: [],    // AuditLog[]
   };

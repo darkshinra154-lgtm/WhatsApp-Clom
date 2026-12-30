@@ -72,6 +72,55 @@ function readRawBody(req, maxBytes) {
   });
 }
 
+export function dispatchDueScheduled({ store, realtime, nowMs = Date.now() }) {
+  const list = Array.isArray(store.db.scheduledMessages) ? store.db.scheduledMessages : [];
+  let dispatched = 0;
+  for (const item of list) {
+    if (item.status !== 'SCHEDULED' || item.scheduledFor > nowMs) continue;
+    const chat = store.db.chats[item.chatId];
+    const sender = store.findUserById(item.senderId);
+    if (!chat || !sender || !Array.isArray(chat.participantIds) || !chat.participantIds.includes(sender.id)) {
+      item.status = 'CANCELLED';
+      continue;
+    }
+    const msg = {
+      id: store.newId('msg'),
+      chatId: item.chatId,
+      senderId: sender.id,
+      senderName: sender.name,
+      message: item.message,
+      type: item.type || 'TEXT',
+      status: 'SENT',
+      timestamp: nowMs,
+      isEdited: false,
+      isPinned: false,
+      isStarred: false,
+      isViewOnce: false,
+      isDeletedForEveryone: false,
+      replyToId: null,
+      reactions: {},
+    };
+    store.db.messages[item.chatId] = [...(store.db.messages[item.chatId] || []), msg];
+    chat.lastMessage = item.message;
+    chat.lastTime = nowMs;
+    item.status = 'SENT';
+    item.sentAt = nowMs;
+    realtime.emitToUsers(chat.participantIds, 'message:new', msg);
+    dispatched += 1;
+  }
+  if (dispatched > 0) {
+    store.save();
+  }
+  return dispatched;
+}
+
+function isGroupModerator(group, userId) {
+  if (!group) return false;
+  if (group.ownerId === userId) return true;
+  const member = (group.members || []).find((m) => m.id === userId);
+  return Boolean(member && ['OWNER', 'ADMIN', 'MODERATOR'].includes(member.role));
+}
+
 export function createRouter({ config, store, realtime, authLimiter, apiLimiter }) {
   fs.mkdirSync(config.uploadDir, { recursive: true });
   const uploadRoot = path.resolve(config.uploadDir) + path.sep;
@@ -305,6 +354,33 @@ export function createRouter({ config, store, realtime, authLimiter, apiLimiter 
         if (!store.userCanAccessChat(user.id, chatId)) {
           return sendJson(res, 403, { error: 'Chat not accessible' });
         }
+        // Server-side group moderation & slow-mode enforcement
+        const group = store.db.groups[chatId];
+        if (group) {
+          group.bannedMembers = group.bannedMembers || [];
+          group.lastMemberMessageAt = group.lastMemberMessageAt || {};
+          if (group.bannedMembers.some((b) => b.userId === user.id)) {
+            return sendJson(res, 403, { error: 'You are banned from this group' });
+          }
+          const member = (group.members || []).find((m) => m.id === user.id);
+          const role = member ? member.role : 'MEMBER';
+          if (member && member.isMuted && role === 'MEMBER') {
+            return sendJson(res, 403, { error: 'You are muted in this group' });
+          }
+          if (group.permissions && !group.permissions.membersCanSendMessages && !isGroupModerator(group, user.id)) {
+            return sendJson(res, 403, { error: 'Only admins can send messages in this group' });
+          }
+          if (group.slowModeSeconds > 0 && !['OWNER', 'ADMIN'].includes(role)) {
+            const lastAt = Number(group.lastMemberMessageAt[user.id] || 0);
+            const elapsedSec = Math.floor((Date.now() - lastAt) / 1000);
+            if (lastAt > 0 && elapsedSec < group.slowModeSeconds) {
+              return sendJson(res, 429, {
+                error: `Slow mode active. Retry in ${group.slowModeSeconds - elapsedSec}s`,
+                retryAfterSec: group.slowModeSeconds - elapsedSec,
+              });
+            }
+          }
+        }
         const text = cleanString(body.message, 4000);
         const type = cleanString(body.type, 24) || 'TEXT';
         const message = {
@@ -327,6 +403,9 @@ export function createRouter({ config, store, realtime, authLimiter, apiLimiter 
         store.db.messages[chatId] = [...(store.db.messages[chatId] || []), message];
         store.db.chats[chatId].lastMessage = text || `[${type}]`;
         store.db.chats[chatId].lastTime = message.timestamp;
+        if (group) {
+          group.lastMemberMessageAt[user.id] = message.timestamp;
+        }
         store.save();
         realtime.emitToUsers(store.db.chats[chatId].participantIds, 'message:new', message);
         return sendJson(res, 201, { message });
@@ -419,6 +498,59 @@ export function createRouter({ config, store, realtime, authLimiter, apiLimiter 
       return sendJson(res, 200, { ok: true });
     }
 
+    // ---------- Scheduled Messages ----------
+    if (pathname === '/api/scheduled' && method === 'GET') {
+      const user = requireAuth(req, res);
+      if (!user) return;
+      store.db.scheduledMessages = store.db.scheduledMessages || [];
+      const items = store.db.scheduledMessages
+        .filter((s) => s.senderId === user.id)
+        .sort((a, b) => a.scheduledFor - b.scheduledFor);
+      return sendJson(res, 200, { scheduledMessages: items });
+    }
+    if (pathname === '/api/scheduled' && method === 'POST') {
+      const user = requireAuth(req, res);
+      if (!user) return;
+      const body = await readJsonBody(req);
+      const chatId = cleanString(body.chatId, 120);
+      const message = cleanString(body.message, 4000);
+      const scheduledFor = Number(body.scheduledFor);
+      if (!isSafeId(chatId) || !message || !Number.isFinite(scheduledFor) || scheduledFor <= Date.now()) {
+        return sendJson(res, 400, { error: 'Valid chatId, message, and future scheduledFor timestamp are required' });
+      }
+      if (!store.userCanAccessChat(user.id, chatId)) {
+        return sendJson(res, 403, { error: 'Chat not accessible' });
+      }
+      const item = {
+        id: store.newId('sch'),
+        chatId,
+        senderId: user.id,
+        message,
+        type: cleanString(body.type, 24) || 'TEXT',
+        scheduledFor,
+        status: 'SCHEDULED',
+        createdAt: Date.now(),
+      };
+      store.db.scheduledMessages = [item, ...(store.db.scheduledMessages || [])];
+      store.save();
+      return sendJson(res, 201, { scheduledMessage: item });
+    }
+    const scheduledDeleteMatch = pathname.match(/^\/api\/scheduled\/([^/]+)$/);
+    if (scheduledDeleteMatch && method === 'DELETE') {
+      const user = requireAuth(req, res);
+      if (!user) return;
+      const schId = decodeURIComponent(scheduledDeleteMatch[1]);
+      store.db.scheduledMessages = store.db.scheduledMessages || [];
+      const item = store.db.scheduledMessages.find((s) => s.id === schId);
+      if (!item) return sendJson(res, 404, { error: 'Scheduled message not found' });
+      if (item.senderId !== user.id && user.role !== 'ADMIN') {
+        return sendJson(res, 403, { error: 'Forbidden' });
+      }
+      item.status = 'CANCELLED';
+      store.save();
+      return sendJson(res, 200, { scheduledMessage: item });
+    }
+
     // ---------- Groups ----------
     if (pathname === '/api/groups' && method === 'GET') {
       const user = requireAuth(req, res);
@@ -439,12 +571,17 @@ export function createRouter({ config, store, realtime, authLimiter, apiLimiter 
         description: cleanString(body.description, 400),
         inviteCode: crypto.randomBytes(4).toString('hex').toUpperCase(),
         ownerId: user.id,
-        members: [{ id: user.id, name: user.name, role: 'OWNER' }],
+        members: [{ id: user.id, name: user.name, role: 'OWNER', isMuted: false }],
         permissions: {
           membersCanSendMessages: true,
           membersCanAddMembers: false,
           membersCanCreatePolls: true,
+          requireJoinApproval: Boolean(body.requireJoinApproval),
         },
+        slowModeSeconds: 0,
+        joinRequests: [],
+        bannedMembers: [],
+        lastMemberMessageAt: {},
         createdAt: Date.now(),
       };
       store.db.groups[groupId] = group;
@@ -461,6 +598,141 @@ export function createRouter({ config, store, realtime, authLimiter, apiLimiter 
       store.addAudit(user.id, 'group.create', groupId);
       store.save();
       return sendJson(res, 201, { group });
+    }
+
+    const groupSettingsMatch = pathname.match(/^\/api\/groups\/([^/]+)\/settings$/);
+    if (groupSettingsMatch && method === 'PATCH') {
+      const user = requireAuth(req, res);
+      if (!user) return;
+      const group = store.db.groups[decodeURIComponent(groupSettingsMatch[1])];
+      if (!group) return sendJson(res, 404, { error: 'Group not found' });
+      if (!isGroupModerator(group, user.id)) return sendJson(res, 403, { error: 'Admin access required' });
+      const body = await readJsonBody(req);
+      if (body.slowModeSeconds !== undefined) {
+        const sec = Number.parseInt(String(body.slowModeSeconds), 10);
+        if (!Number.isFinite(sec) || sec < 0 || sec > 3600) {
+          return sendJson(res, 400, { error: 'slowModeSeconds must be between 0 and 3600' });
+        }
+        group.slowModeSeconds = sec;
+      }
+      if (body.permissions && typeof body.permissions === 'object') {
+        group.permissions = {
+          ...group.permissions,
+          ...(body.permissions.membersCanSendMessages !== undefined ? { membersCanSendMessages: Boolean(body.permissions.membersCanSendMessages) } : {}),
+          ...(body.permissions.membersCanAddMembers !== undefined ? { membersCanAddMembers: Boolean(body.permissions.membersCanAddMembers) } : {}),
+          ...(body.permissions.membersCanCreatePolls !== undefined ? { membersCanCreatePolls: Boolean(body.permissions.membersCanCreatePolls) } : {}),
+          ...(body.permissions.requireJoinApproval !== undefined ? { requireJoinApproval: Boolean(body.permissions.requireJoinApproval) } : {}),
+        };
+      }
+      store.save();
+      return sendJson(res, 200, { group });
+    }
+
+    const groupJoinReqMatch = pathname.match(/^\/api\/groups\/([^/]+)\/join-requests$/);
+    if (groupJoinReqMatch && method === 'POST') {
+      const user = requireAuth(req, res);
+      if (!user) return;
+      const group = store.db.groups[decodeURIComponent(groupJoinReqMatch[1])];
+      if (!group) return sendJson(res, 404, { error: 'Group not found' });
+      group.bannedMembers = group.bannedMembers || [];
+      group.joinRequests = group.joinRequests || [];
+      if (group.bannedMembers.some((b) => b.userId === user.id)) {
+        return sendJson(res, 403, { error: 'You are banned from this group' });
+      }
+      if (group.members.some((m) => m.id === user.id)) {
+        return sendJson(res, 409, { error: 'Already a member' });
+      }
+      if (!group.permissions?.requireJoinApproval) {
+        group.members.push({ id: user.id, name: user.name, role: 'MEMBER', isMuted: false });
+        const chat = store.db.chats[group.id];
+        if (chat && !chat.participantIds.includes(user.id)) chat.participantIds.push(user.id);
+        store.save();
+        return sendJson(res, 200, { joined: true, group });
+      }
+      const body = await readJsonBody(req);
+      const existingReq = group.joinRequests.find((r) => r.userId === user.id);
+      if (existingReq) return sendJson(res, 200, { pending: true, request: existingReq });
+      const request = {
+        id: store.newId('jr'),
+        userId: user.id,
+        name: user.name,
+        note: cleanString(body.note, 200),
+        requestedAt: Date.now(),
+      };
+      group.joinRequests.unshift(request);
+      store.save();
+      return sendJson(res, 201, { pending: true, request });
+    }
+
+    const groupJoinActionMatch = pathname.match(/^\/api\/groups\/([^/]+)\/join-requests\/([^/]+)\/(approve|reject)$/);
+    if (groupJoinActionMatch && method === 'POST') {
+      const user = requireAuth(req, res);
+      if (!user) return;
+      const group = store.db.groups[decodeURIComponent(groupJoinActionMatch[1])];
+      if (!group) return sendJson(res, 404, { error: 'Group not found' });
+      if (!isGroupModerator(group, user.id)) return sendJson(res, 403, { error: 'Admin access required' });
+      const reqId = decodeURIComponent(groupJoinActionMatch[2]);
+      const action = groupJoinActionMatch[3];
+      group.joinRequests = group.joinRequests || [];
+      const target = group.joinRequests.find((r) => r.id === reqId);
+      if (!target) return sendJson(res, 404, { error: 'Join request not found' });
+      group.joinRequests = group.joinRequests.filter((r) => r.id !== reqId);
+      if (action === 'approve' && !group.members.some((m) => m.id === target.userId)) {
+        group.members.push({ id: target.userId, name: target.name, role: 'MEMBER', isMuted: false });
+        const chat = store.db.chats[group.id];
+        if (chat && !chat.participantIds.includes(target.userId)) chat.participantIds.push(target.userId);
+      }
+      store.addAudit(user.id, `group.join_${action}`, `${group.id}:${target.userId}`);
+      store.save();
+      return sendJson(res, 200, { group });
+    }
+
+    const groupMemberActionMatch = pathname.match(/^\/api\/groups\/([^/]+)\/members\/([^/]+)\/(mute|remove|ban)$/);
+    if (groupMemberActionMatch && method === 'POST') {
+      const user = requireAuth(req, res);
+      if (!user) return;
+      const group = store.db.groups[decodeURIComponent(groupMemberActionMatch[1])];
+      if (!group) return sendJson(res, 404, { error: 'Group not found' });
+      if (!isGroupModerator(group, user.id)) return sendJson(res, 403, { error: 'Admin access required' });
+      const memberId = decodeURIComponent(groupMemberActionMatch[2]);
+      const action = groupMemberActionMatch[3];
+      const member = group.members.find((m) => m.id === memberId);
+      if (!member) return sendJson(res, 404, { error: 'Member not found' });
+      if (member.role === 'OWNER') return sendJson(res, 403, { error: 'Cannot moderate group owner' });
+
+      if (action === 'mute') {
+        member.isMuted = !member.isMuted;
+      } else if (action === 'remove') {
+        group.members = group.members.filter((m) => m.id !== memberId);
+        const chat = store.db.chats[group.id];
+        if (chat) chat.participantIds = chat.participantIds.filter((id) => id !== memberId);
+      } else if (action === 'ban') {
+        const body = await readJsonBody(req);
+        group.members = group.members.filter((m) => m.id !== memberId);
+        const chat = store.db.chats[group.id];
+        if (chat) chat.participantIds = chat.participantIds.filter((id) => id !== memberId);
+        group.bannedMembers = group.bannedMembers || [];
+        group.bannedMembers = [
+          { userId: member.id, name: member.name, reason: cleanString(body.reason, 200), bannedAt: Date.now() },
+          ...group.bannedMembers.filter((b) => b.userId !== member.id),
+        ];
+      }
+      store.addAudit(user.id, `group.member_${action}`, `${group.id}:${memberId}`);
+      store.save();
+      return sendJson(res, 200, { group });
+    }
+
+    const groupUnbanMatch = pathname.match(/^\/api\/groups\/([^/]+)\/unban\/([^/]+)$/);
+    if (groupUnbanMatch && method === 'POST') {
+      const user = requireAuth(req, res);
+      if (!user) return;
+      const group = store.db.groups[decodeURIComponent(groupUnbanMatch[1])];
+      if (!group) return sendJson(res, 404, { error: 'Group not found' });
+      if (!isGroupModerator(group, user.id)) return sendJson(res, 403, { error: 'Admin access required' });
+      const targetUserId = decodeURIComponent(groupUnbanMatch[2]);
+      group.bannedMembers = (group.bannedMembers || []).filter((b) => b.userId !== targetUserId);
+      store.save();
+      return sendJson(res, 200, { group });
     }
 
     // ---------- Broadcasts ----------
@@ -498,8 +770,10 @@ export function createRouter({ config, store, realtime, authLimiter, apiLimiter 
       if (!user) return;
       const body = await readJsonBody(req);
       const text = cleanString(body.text, 700);
-      if (!text && !body.mediaUrl) {
-        return sendJson(res, 400, { error: 'Status text or mediaUrl is required' });
+      const mediaUrl = cleanString(body.mediaUrl, 500);
+      const audioUrl = cleanString(body.audioUrl, 500);
+      if (!text && !mediaUrl && !audioUrl) {
+        return sendJson(res, 400, { error: 'Status text, mediaUrl, or audioUrl is required' });
       }
       const now = Date.now();
       const status = {
@@ -507,13 +781,35 @@ export function createRouter({ config, store, realtime, authLimiter, apiLimiter 
         authorId: user.id,
         authorName: user.name,
         text,
-        mediaUrl: cleanString(body.mediaUrl, 500),
+        mediaUrl,
+        audioUrl,
+        audioDurationSec: Math.max(0, Number.parseInt(String(body.audioDurationSec || 0), 10) || 0),
+        audience: cleanString(body.audience, 24) || 'contacts',
+        excludedIds: Array.isArray(body.excludedIds) ? body.excludedIds.slice(0, 200).map((x) => cleanString(x, 120)) : [],
+        replies: [],
         createdAt: now,
         expiresAt: now + 24 * 60 * 60 * 1000,
       };
       store.db.statuses.unshift(status);
       store.save();
       return sendJson(res, 201, { status });
+    }
+    const statusReplyMatch = pathname.match(/^\/api\/statuses\/([^/]+)\/reply$/);
+    if (statusReplyMatch && method === 'POST') {
+      const user = requireAuth(req, res);
+      if (!user) return;
+      store.pruneExpiredStatuses();
+      const stId = decodeURIComponent(statusReplyMatch[1]);
+      const status = store.db.statuses.find((s) => s.id === stId);
+      if (!status) return sendJson(res, 404, { error: 'Status not found or expired' });
+      const body = await readJsonBody(req);
+      const text = cleanString(body.text, 500);
+      if (!text) return sendJson(res, 400, { error: 'Reply text is required' });
+      const reply = { id: store.newId('str'), authorId: user.id, authorName: user.name, text, createdAt: Date.now() };
+      status.replies = [...(status.replies || []), reply];
+      store.save();
+      realtime.emitToUser(status.authorId, 'status:reply', { statusId: stId, reply });
+      return sendJson(res, 201, { reply, status });
     }
 
     // ---------- Channels & Communities ----------
@@ -532,6 +828,8 @@ export function createRouter({ config, store, realtime, authLimiter, apiLimiter 
         id: store.newId('ch'),
         name,
         description: cleanString(body.description, 400),
+        category: cleanString(body.category, 40) || 'General',
+        isVerified: user.role === 'ADMIN',
         ownerId: user.id,
         followers: [user.id],
         posts: [],
@@ -540,6 +838,57 @@ export function createRouter({ config, store, realtime, authLimiter, apiLimiter 
       store.db.channels[channel.id] = channel;
       store.save();
       return sendJson(res, 201, { channel });
+    }
+    const channelPollMatch = pathname.match(/^\/api\/channels\/([^/]+)\/polls$/);
+    if (channelPollMatch && method === 'POST') {
+      const user = requireAuth(req, res);
+      if (!user) return;
+      const channel = store.db.channels[decodeURIComponent(channelPollMatch[1])];
+      if (!channel) return sendJson(res, 404, { error: 'Channel not found' });
+      if (channel.ownerId !== user.id && user.role !== 'ADMIN') {
+        return sendJson(res, 403, { error: 'Only channel owner can create polls' });
+      }
+      const body = await readJsonBody(req);
+      const question = cleanString(body.question, 300);
+      const options = Array.isArray(body.options)
+        ? Array.from(new Set(body.options.map((o) => cleanString(o, 120)).filter(Boolean))).slice(0, 6)
+        : [];
+      if (!question || options.length < 2) {
+        return sendJson(res, 400, { error: 'Poll question and at least 2 options are required' });
+      }
+      const post = {
+        id: store.newId('cp'),
+        text: question,
+        pollQuestion: question,
+        pollOptions: options,
+        pollVotes: {},
+        timestamp: Date.now(),
+      };
+      channel.posts = [post, ...(channel.posts || [])];
+      store.save();
+      return sendJson(res, 201, { post, channel });
+    }
+    const channelPollVoteMatch = pathname.match(/^\/api\/channels\/([^/]+)\/polls\/([^/]+)\/vote$/);
+    if (channelPollVoteMatch && method === 'POST') {
+      const user = requireAuth(req, res);
+      if (!user) return;
+      const channel = store.db.channels[decodeURIComponent(channelPollVoteMatch[1])];
+      if (!channel) return sendJson(res, 404, { error: 'Channel not found' });
+      const post = (channel.posts || []).find((p) => p.id === decodeURIComponent(channelPollVoteMatch[2]));
+      if (!post || !Array.isArray(post.pollOptions)) return sendJson(res, 404, { error: 'Poll not found' });
+      const body = await readJsonBody(req);
+      const option = cleanString(body.option, 120);
+      if (!post.pollOptions.includes(option)) return sendJson(res, 400, { error: 'Invalid poll option' });
+      post.pollVotes = post.pollVotes || {};
+      const alreadyVoted = (post.pollVotes[option] || []).includes(user.id);
+      for (const opt of post.pollOptions) {
+        post.pollVotes[opt] = (post.pollVotes[opt] || []).filter((id) => id !== user.id);
+      }
+      if (!alreadyVoted) {
+        post.pollVotes[option].push(user.id);
+      }
+      store.save();
+      return sendJson(res, 200, { post });
     }
 
     if (pathname === '/api/communities' && method === 'GET') {

@@ -121,6 +121,21 @@ class VoicePlayerHelper {
         return (mp.currentPosition.toFloat() / d.toFloat()).coerceIn(0f, 1f)
     }
 
+    fun seekTo(fraction: Float) {
+        try {
+            mediaPlayer?.let { mp ->
+                val d = mp.duration
+                if (d > 0) {
+                    mp.seekTo((d * fraction.coerceIn(0f, 1f)).toInt())
+                }
+            }
+        } catch (_: Exception) {}
+    }
+
+    fun isPlaying(path: String): Boolean {
+        return playingPath == path && runCatching { mediaPlayer?.isPlaying == true }.getOrDefault(false)
+    }
+
     fun setSpeed(speed: Float) {
         try {
             mediaPlayer?.let {

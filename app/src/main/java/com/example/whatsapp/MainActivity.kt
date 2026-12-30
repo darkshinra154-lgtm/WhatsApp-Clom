@@ -1,15 +1,18 @@
 package com.example.whatsapp
 
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.lifecycle.ViewModelProvider
+import com.example.whatsapp.data.remote.DigitalChatApiClient
+import com.example.whatsapp.data.remote.SseEvent
 import com.example.whatsapp.diagnostics.CrashRecorder
 import com.example.whatsapp.diagnostics.CrashReport
 import com.example.whatsapp.models.ThemeMode
@@ -20,7 +23,7 @@ import com.example.whatsapp.ui.theme.WhatsappTheme
 import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         var startupError: CrashReport? = null
         try {
@@ -73,6 +76,43 @@ class MainActivity : ComponentActivity() {
                     ThemeMode.DARK -> true
                     ThemeMode.LIGHT -> false
                     ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                }
+
+                LaunchedEffect(settings.serverSyncEnabled, settings.serverUrl) {
+                    val token = platformViewModel.getServerAuthToken()
+                    if (settings.serverSyncEnabled && settings.serverUrl.isNotBlank() && token.isNotBlank()) {
+                        DigitalChatApiClient.streamEvents(
+                            rawBaseUrl = settings.serverUrl,
+                            token = token,
+                            onConnectionState = { online -> platformViewModel.setServerOnline(online) },
+                            onEvent = { event ->
+                                when (event) {
+                                    SseEvent.Connected -> platformViewModel.setServerOnline(true)
+                                    is SseEvent.NewMessage -> platformViewModel.applyIncomingRemoteMessage(
+                                        chatId = event.chatId,
+                                        chatName = event.senderName.ifBlank { event.chatId },
+                                        messageId = event.messageId,
+                                        senderId = event.senderId,
+                                        senderName = event.senderName,
+                                        text = event.text,
+                                        timestamp = event.timestamp
+                                    )
+                                    is SseEvent.Typing -> platformViewModel.applyRemoteTyping(
+                                        chatId = event.chatId,
+                                        userName = event.userName,
+                                        typing = event.typing
+                                    )
+                                    is SseEvent.Presence -> platformViewModel.applyRemotePresence(
+                                        userId = event.userId,
+                                        online = event.online,
+                                        lastSeen = event.lastSeen
+                                    )
+                                }
+                            }
+                        )
+                    } else {
+                        platformViewModel.setServerOnline(false)
+                    }
                 }
 
                 WhatsappTheme(

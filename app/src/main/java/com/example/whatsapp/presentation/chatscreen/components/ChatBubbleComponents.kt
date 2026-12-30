@@ -13,6 +13,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -595,6 +598,7 @@ fun RichMessageBubble(
                                         }
                                     }
                                 } else if (!message.mediaUri.isNullOrBlank()) {
+                                    var showFullImage by remember { mutableStateOf(false) }
                                     Image(
                                         painter = rememberAsyncImagePainter(message.mediaUri),
                                         contentDescription = strings.photoVideo,
@@ -603,7 +607,15 @@ fun RichMessageBubble(
                                             .fillMaxWidth()
                                             .height(190.dp)
                                             .clip(RoundedCornerShape(10.dp))
+                                            .clickable { showFullImage = true }
                                     )
+                                    if (showFullImage) {
+                                        FullscreenImageViewerDialog(
+                                            imageUri = message.mediaUri,
+                                            caption = message.message,
+                                            onDismiss = { showFullImage = false }
+                                        )
+                                    }
                                     if (message.message.isNotBlank()) {
                                         Spacer(modifier = Modifier.height(6.dp))
                                         Text(
@@ -1037,12 +1049,16 @@ private fun VoiceMessageContent(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 bars.forEachIndexed { idx, amp ->
-                    val frac = idx.toFloat() / bars.size.toFloat()
+                    val frac = (idx + 1).toFloat() / bars.size.toFloat()
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .height((22f * amp).dp)
                             .clip(RoundedCornerShape(2.dp))
+                            .clickable {
+                                progress = frac
+                                voicePlayer.seekTo(frac)
+                            }
                             .background(if (frac <= progress) activeColor else metaColor.copy(alpha = 0.4f))
                     )
                 }
@@ -1444,4 +1460,83 @@ fun formatClockTime(timestamp: Long): String {
     if (timestamp <= 0L) return ""
     val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
     return fmt.format(Date(timestamp))
+}
+
+@Composable
+fun FullscreenImageViewerDialog(
+    imageUri: String,
+    caption: String,
+    onDismiss: () -> Unit
+) {
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offsetX by remember { mutableFloatStateOf(0f) }
+    var offsetY by remember { mutableFloatStateOf(0f) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .pointerInput(Unit) {
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        val nextScale = (scale * zoom).coerceIn(1f, 4f)
+                        scale = nextScale
+                        if (nextScale > 1f) {
+                            offsetX += pan.x
+                            offsetY += pan.y
+                        } else {
+                            offsetX = 0f
+                            offsetY = 0f
+                        }
+                    }
+                }
+        ) {
+            Image(
+                painter = rememberAsyncImagePainter(imageUri),
+                contentDescription = caption.ifBlank { "Image preview" },
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = offsetX
+                        translationY = offsetY
+                    }
+            )
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(16.dp)
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.55f))
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Block,
+                    contentDescription = "Close",
+                    tint = Color.White
+                )
+            }
+            if (caption.isNotBlank()) {
+                Surface(
+                    color = Color.Black.copy(alpha = 0.65f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.BottomCenter)
+                ) {
+                    Text(
+                        text = caption,
+                        color = Color.White,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+            }
+        }
+    }
 }

@@ -90,8 +90,10 @@ import com.example.whatsapp.presentation.chatscreen.components.formatClockTime
 import com.example.whatsapp.presentation.navigation.Routes
 import com.example.whatsapp.presentation.viewmodels.BaseViewModel
 import com.example.whatsapp.presentation.viewmodels.PlatformViewModel
+import com.example.whatsapp.security.BiometricAuthHelper
 import com.example.whatsapp.ui.theme.WhatsAppDarkGreen
 import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.delay
 
 private enum class ChatFilter {
     ALL, UNREAD, FAVORITES, GROUPS, ARCHIVED, LOCKED
@@ -119,15 +121,25 @@ fun HomeScreen(
     val context = LocalContext.current
     val colorScheme = MaterialTheme.colorScheme
     val snapshot by platformViewModel.snapshot.collectAsState()
+    val typingUsers by platformViewModel.typingUsers.collectAsState()
 
     var searchText by remember { mutableStateOf("") }
     var activeFilter by remember { mutableStateOf(ChatFilter.ALL) }
+    var lockedFolderUnlocked by remember { mutableStateOf(false) }
+    var pendingLockedFolderUnlock by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     var showNewChatDialog by remember { mutableStateOf(false) }
     var showNewGroupDialog by remember { mutableStateOf(false) }
     var actionChat by remember { mutableStateOf<ChatMeta?>(null) }
     var lockedTargetChat by remember { mutableStateOf<ChatMeta?>(null) }
     var pinEntry by remember { mutableStateOf("") }
+
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        while (true) {
+            platformViewModel.dispatchDueScheduledMessages()
+            delay(15_000L)
+        }
+    }
 
     val blockedIds = remember(snapshot.blocked) { snapshot.blocked.map { it.id }.toSet() }
 
@@ -354,7 +366,32 @@ fun HomeScreen(
                     chips.forEach { (filter, label) ->
                         FilterChip(
                             selected = activeFilter == filter,
-                            onClick = { activeFilter = filter },
+                            onClick = {
+                                if (filter == ChatFilter.LOCKED && !lockedFolderUnlocked) {
+                                    if (snapshot.settings.biometricLockEnabled) {
+                                        BiometricAuthHelper.authenticate(
+                                            context = context,
+                                            title = strings.filterLocked,
+                                            subtitle = strings.enterPinPrompt,
+                                            cancelLabel = strings.cancel,
+                                            onSuccess = {
+                                                lockedFolderUnlocked = true
+                                                activeFilter = ChatFilter.LOCKED
+                                            },
+                                            onUnavailable = {
+                                                pendingLockedFolderUnlock = true
+                                            },
+                                            onError = {
+                                                pendingLockedFolderUnlock = true
+                                            }
+                                        )
+                                    } else {
+                                        pendingLockedFolderUnlock = true
+                                    }
+                                } else {
+                                    activeFilter = filter
+                                }
+                            },
                             label = { Text(label) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = colorScheme.primary.copy(alpha = 0.16f),
@@ -447,13 +484,7 @@ fun HomeScreen(
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(54.dp)
-                                .clip(CircleShape)
-                                .background(colorScheme.primary.copy(alpha = 0.14f)),
-                            contentAlignment = Alignment.Center
-                        ) {
+                        Box(modifier = Modifier.size(54.dp)) {
                             Image(
                                 painter = painterResource(avatarForChat(chat.name, chat.isGroup)),
                                 contentDescription = chat.name,
@@ -461,7 +492,20 @@ fun HomeScreen(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .clip(CircleShape)
+                                    .background(colorScheme.primary.copy(alpha = 0.14f))
                             )
+                            if (chat.isOnline) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(14.dp)
+                                        .align(Alignment.BottomEnd)
+                                        .clip(CircleShape)
+                                        .background(colorScheme.surface)
+                                        .padding(2.dp)
+                                        .clip(CircleShape)
+                                        .background(colorScheme.primary)
+                                )
+                            }
                         }
 
                         Spacer(modifier = Modifier.width(14.dp))
@@ -507,10 +551,25 @@ fun HomeScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                val typingName = typingUsers[chat.chatId]
+                                val previewText = when {
+                                    !typingName.isNullOrBlank() -> if (strings.isRtl) "يكتب الآن..." else "typing..."
+                                    chat.draftText.isNotBlank() -> {
+                                        val prefix = if (strings.isRtl) "مسودة: " else "Draft: "
+                                        prefix + chat.draftText
+                                    }
+                                    else -> chat.lastMessage.ifBlank { strings.noMessagesYet }
+                                }
+                                val previewColor = when {
+                                    !typingName.isNullOrBlank() -> colorScheme.primary
+                                    chat.draftText.isNotBlank() -> colorScheme.primary
+                                    else -> colorScheme.onSurfaceVariant
+                                }
                                 Text(
-                                    text = chat.lastMessage.ifBlank { strings.noMessagesYet },
+                                    text = previewText,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = colorScheme.onSurfaceVariant,
+                                    color = previewColor,
+                                    fontWeight = if (!typingName.isNullOrBlank() || chat.draftText.isNotBlank()) FontWeight.Medium else FontWeight.Normal,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
@@ -630,41 +689,82 @@ fun HomeScreen(
         }
     }
 
-    // Unlock locked chat PIN dialog
-    lockedTargetChat?.let { chat ->
+    // Unlock locked folder or locked chat dialog (constant-time PIN fallback)
+    if (lockedTargetChat != null || pendingLockedFolderUnlock) {
+        val targetChat = lockedTargetChat
         AlertDialog(
             onDismissRequest = {
                 lockedTargetChat = null
+                pendingLockedFolderUnlock = false
                 pinEntry = ""
             },
-            title = { Text(strings.lockChat) },
+            title = { Text(if (targetChat != null) strings.lockChat else strings.filterLocked) },
             text = {
-                OutlinedTextField(
-                    value = pinEntry,
-                    onValueChange = { pinEntry = it },
-                    label = { Text(strings.enterPinPrompt) },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = pinEntry,
+                        onValueChange = { pinEntry = it },
+                        label = { Text(strings.enterPinPrompt) },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("locked_pin_input")
+                    )
+                    if (snapshot.settings.biometricLockEnabled && BiometricAuthHelper.canUseBiometrics(context)) {
+                        TextButton(
+                            onClick = {
+                                BiometricAuthHelper.authenticate(
+                                    context = context,
+                                    title = strings.lockChat,
+                                    subtitle = strings.enterPinPrompt,
+                                    cancelLabel = strings.cancel,
+                                    onSuccess = {
+                                        pinEntry = ""
+                                        if (targetChat != null) {
+                                            lockedTargetChat = null
+                                            navHostController.navigate(Routes.ChatScreen.createRoute(targetChat.chatId))
+                                        } else {
+                                            pendingLockedFolderUnlock = false
+                                            lockedFolderUnlocked = true
+                                            activeFilter = ChatFilter.LOCKED
+                                        }
+                                    },
+                                    onUnavailable = {},
+                                    onError = {}
+                                )
+                            }
+                        ) {
+                            Text(if (strings.isRtl) "استخدام البصمة" else "Use Biometrics")
+                        }
+                    }
+                }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        if (pinEntry == snapshot.settings.appLockPin) {
-                            lockedTargetChat = null
+                        if (BiometricAuthHelper.verifyPinConstantTime(pinEntry, snapshot.settings.appLockPin)) {
                             pinEntry = ""
-                            navHostController.navigate(Routes.ChatScreen.createRoute(chat.chatId))
+                            if (targetChat != null) {
+                                lockedTargetChat = null
+                                navHostController.navigate(Routes.ChatScreen.createRoute(targetChat.chatId))
+                            } else {
+                                pendingLockedFolderUnlock = false
+                                lockedFolderUnlocked = true
+                                activeFilter = ChatFilter.LOCKED
+                            }
                         } else {
                             Toast.makeText(context, strings.wrongPin, Toast.LENGTH_SHORT).show()
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = WhatsAppDarkGreen)
+                    colors = ButtonDefaults.buttonColors(containerColor = WhatsAppDarkGreen),
+                    modifier = Modifier.testTag("locked_pin_confirm_button")
                 ) { Text(strings.confirm, color = Color.White) }
             },
             dismissButton = {
                 TextButton(onClick = {
                     lockedTargetChat = null
+                    pendingLockedFolderUnlock = false
                     pinEntry = ""
                 }) { Text(strings.cancel) }
             }

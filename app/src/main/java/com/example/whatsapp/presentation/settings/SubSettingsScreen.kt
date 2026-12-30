@@ -332,6 +332,13 @@ fun PrivacySettingsScreen(
                             }
                         )
                         HorizontalDivider()
+                        SettingSwitchTile(
+                            title = if (strings.isRtl) "قفل بالبصمة للدردشات المقفلة" else "Biometric lock for locked chats",
+                            checked = settings.biometricLockEnabled,
+                            tag = "privacy_biometric_lock",
+                            onCheckedChange = { platformViewModel.setBiometricLockEnabled(it) }
+                        )
+                        HorizontalDivider()
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()

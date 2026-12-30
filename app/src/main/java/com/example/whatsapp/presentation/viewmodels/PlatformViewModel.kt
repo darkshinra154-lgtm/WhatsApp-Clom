@@ -24,7 +24,9 @@ import com.example.whatsapp.models.ChatWallpaper
 import com.example.whatsapp.models.CommunityEntity
 import com.example.whatsapp.models.ContactEntity
 import com.example.whatsapp.models.CustomerLabel
+import com.example.whatsapp.models.GroupBannedMember
 import com.example.whatsapp.models.GroupEntity
+import com.example.whatsapp.models.GroupJoinRequest
 import com.example.whatsapp.models.GroupMember
 import com.example.whatsapp.models.GroupPermissions
 import com.example.whatsapp.models.GroupRole
@@ -37,6 +39,8 @@ import com.example.whatsapp.models.OrderStatus
 import com.example.whatsapp.models.PlatformSnapshot
 import com.example.whatsapp.models.QuickReply
 import com.example.whatsapp.models.ReportEntry
+import com.example.whatsapp.models.ScheduledMessage
+import com.example.whatsapp.models.ScheduledMessageStatus
 import com.example.whatsapp.models.StatusEntity
 import com.example.whatsapp.models.ThemeMode
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -54,6 +58,12 @@ class PlatformViewModel @Inject constructor(
 
     private val _snapshot = MutableStateFlow(store.loadSnapshot())
     val snapshot = _snapshot.asStateFlow()
+
+    private val _typingUsers = MutableStateFlow<Map<String, String>>(emptyMap())
+    val typingUsers = _typingUsers.asStateFlow()
+
+    private val _serverOnline = MutableStateFlow(false)
+    val serverOnline = _serverOnline.asStateFlow()
 
     private fun commit(transform: (PlatformSnapshot) -> PlatformSnapshot) {
         _snapshot.update { current ->
@@ -116,6 +126,12 @@ class PlatformViewModel @Inject constructor(
     }
 
     fun getServerUserEmail(): String = store.getServerUserEmail()
+
+    fun getServerAuthToken(): String = store.getServerAuthToken()
+
+    fun setBiometricLockEnabled(enabled: Boolean) {
+        updateSettings { it.copy(biometricLockEnabled = enabled) }
+    }
 
     fun exportBackup(): String {
         val json = store.exportBackupJson(_snapshot.value)
@@ -239,11 +255,106 @@ class PlatformViewModel @Inject constructor(
 
     fun canCurrentUserSendInChat(chatId: String): Boolean {
         val group = _snapshot.value.groups.find { it.id == chatId } ?: return true
-        val myRole = group.members.find { it.id == "me" }?.role ?: GroupRole.MEMBER
-        return group.permissions.membersCanSendMessages ||
+        val me = group.members.find { it.id == "me" }
+        val myRole = me?.role ?: GroupRole.MEMBER
+        if (group.bannedMembers.any { it.userId == "me" }) return false
+        if (me?.isMuted == true && myRole == GroupRole.MEMBER) return false
+        val allowed = group.permissions.membersCanSendMessages ||
             myRole == GroupRole.OWNER ||
             myRole == GroupRole.ADMIN ||
             myRole == GroupRole.MODERATOR
+        if (!allowed) return false
+        return slowModeRemainingSeconds(chatId) == 0
+    }
+
+    fun slowModeRemainingSeconds(chatId: String, nowMs: Long = System.currentTimeMillis()): Int {
+        val group = _snapshot.value.groups.find { it.id == chatId } ?: return 0
+        if (group.slowModeSeconds <= 0) return 0
+        val myRole = group.members.find { it.id == "me" }?.role ?: GroupRole.MEMBER
+        if (myRole == GroupRole.OWNER || myRole == GroupRole.ADMIN) return 0
+        val lastSent = group.lastMemberMessageAt["me"] ?: return 0
+        val elapsedSec = ((nowMs - lastSent) / 1000L).toInt()
+        return (group.slowModeSeconds - elapsedSec).coerceAtLeast(0)
+    }
+
+    fun saveDraft(chatId: String, draft: String) {
+        val cleaned = draft.take(2000)
+        val existing = _snapshot.value.chats[chatId] ?: return
+        if (existing.draftText == cleaned) return
+        commit { snap ->
+            val current = snap.chats[chatId] ?: return@commit snap
+            snap.copy(chats = snap.chats + (chatId to current.copy(draftText = cleaned)))
+        }
+    }
+
+    fun getDraft(chatId: String): String = _snapshot.value.chats[chatId]?.draftText.orEmpty()
+
+    fun scheduleMessage(
+        chatId: String,
+        chatName: String,
+        text: String,
+        scheduledForMs: Long
+    ): ScheduledMessage? {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty() || scheduledForMs <= System.currentTimeMillis()) return null
+        val item = ScheduledMessage(
+            id = "sch_${UUID.randomUUID().toString().take(8)}",
+            chatId = chatId,
+            chatName = chatName,
+            text = trimmed,
+            scheduledFor = scheduledForMs,
+            status = ScheduledMessageStatus.SCHEDULED
+        )
+        commit { snap ->
+            snap.copy(scheduledMessages = (listOf(item) + snap.scheduledMessages).sortedBy { it.scheduledFor })
+        }
+        return item
+    }
+
+    fun cancelScheduledMessage(scheduledId: String) {
+        commit { snap ->
+            snap.copy(
+                scheduledMessages = snap.scheduledMessages.map {
+                    if (it.id == scheduledId && it.status == ScheduledMessageStatus.SCHEDULED) {
+                        it.copy(status = ScheduledMessageStatus.CANCELLED)
+                    } else it
+                }
+            )
+        }
+    }
+
+    fun sendScheduledNow(scheduledId: String) {
+        val target = _snapshot.value.scheduledMessages.find {
+            it.id == scheduledId && it.status == ScheduledMessageStatus.SCHEDULED
+        } ?: return
+        sendMessage(chatId = target.chatId, chatName = target.chatName, text = target.text)
+        commit { snap ->
+            snap.copy(
+                scheduledMessages = snap.scheduledMessages.map {
+                    if (it.id == scheduledId) it.copy(status = ScheduledMessageStatus.SENT) else it
+                }
+            )
+        }
+    }
+
+    fun dispatchDueScheduledMessages(nowMs: Long = System.currentTimeMillis()): Int {
+        val due = _snapshot.value.scheduledMessages.filter {
+            it.status == ScheduledMessageStatus.SCHEDULED && it.scheduledFor <= nowMs
+        }
+        due.forEach { item ->
+            sendMessage(chatId = item.chatId, chatName = item.chatName, text = item.text)
+        }
+        if (due.isNotEmpty()) {
+            val dueIds = due.map { it.id }.toSet()
+            commit { snap ->
+                snap.copy(
+                    scheduledMessages = snap.scheduledMessages.map {
+                        if (it.id in dueIds) it.copy(status = ScheduledMessageStatus.SENT) else it
+                    }
+                )
+            }
+        }
+        return due.size
     }
 
     fun sendMessage(
@@ -312,13 +423,20 @@ class PlatformViewModel @Inject constructor(
         commit { snap ->
             val currentList = snap.messages[chatId].orEmpty()
             val existingMeta = snap.chats[chatId] ?: ChatMeta(chatId = chatId, name = chatName)
+            val updatedGroups = if (snap.groups.any { it.id == chatId }) {
+                snap.groups.map { grp ->
+                    if (grp.id == chatId) grp.copy(lastMemberMessageAt = grp.lastMemberMessageAt + ("me" to now))
+                    else grp
+                }
+            } else snap.groups
             snap.copy(
                 messages = snap.messages + (chatId to (currentList + msg)),
                 chats = snap.chats + (chatId to existingMeta.copy(
                     lastMessage = preview,
                     lastTime = now,
                     isArchived = false
-                ))
+                )),
+                groups = updatedGroups
             )
         }
         store.syncMessageToCloud(chatId, msg)
@@ -642,17 +760,64 @@ class PlatformViewModel @Inject constructor(
 
     // ---------- Channels ----------
 
-    fun createChannel(name: String, description: String) {
+    fun createChannel(name: String, description: String, category: String = "General") {
         val channel = ChannelEntity(
             id = "ch_${UUID.randomUUID().toString().take(8)}",
             name = name.trim(),
             description = description.trim(),
+            category = category.trim().ifBlank { "General" },
+            isVerified = true,
             followersCount = 1,
             isFollowing = true,
             isOwner = true,
             posts = emptyList()
         )
         commit { it.copy(channels = listOf(channel) + it.channels) }
+    }
+
+    fun publishChannelPoll(channelId: String, question: String, options: List<String>) {
+        val cleanOptions = options.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(6)
+        if (question.isBlank() || cleanOptions.size < 2) return
+        val post = ChannelPost(
+            id = "cp_${UUID.randomUUID().toString().take(8)}",
+            text = question.trim(),
+            timestamp = System.currentTimeMillis(),
+            pollQuestion = question.trim(),
+            pollOptions = cleanOptions
+        )
+        commit { snap ->
+            snap.copy(
+                channels = snap.channels.map { ch ->
+                    if (ch.id == channelId) ch.copy(posts = listOf(post) + ch.posts) else ch
+                }
+            )
+        }
+    }
+
+    fun voteChannelPoll(channelId: String, postId: String, option: String) {
+        commit { snap ->
+            snap.copy(
+                channels = snap.channels.map { ch ->
+                    if (ch.id != channelId) ch else ch.copy(
+                        posts = ch.posts.map { p ->
+                            if (p.id != postId) p else {
+                                val nextVotes = p.pollVotes.toMutableMap()
+                                p.pollOptions.forEach { opt ->
+                                    val list = nextVotes[opt].orEmpty().filterNot { it == "me" }
+                                    if (opt == option) {
+                                        val already = p.pollVotes[opt].orEmpty().contains("me")
+                                        nextVotes[opt] = if (already) list else list + "me"
+                                    } else {
+                                        nextVotes[opt] = list
+                                    }
+                                }
+                                p.copy(pollVotes = nextVotes)
+                            }
+                        }
+                    )
+                }
+            )
+        }
     }
 
     fun toggleFollowChannel(channelId: String) {
@@ -776,6 +941,55 @@ class PlatformViewModel @Inject constructor(
         commit { snap ->
             snap.copy(statuses = snap.statuses.filterNot { it.id == statusId })
         }
+    }
+
+    fun addVoiceStatus(
+        audioUri: String,
+        durationSec: Int,
+        backgroundHex: Long = 0xFF065F46,
+        audience: String = "contacts",
+        excludedIds: List<String> = emptyList()
+    ) {
+        val now = System.currentTimeMillis()
+        val status = StatusEntity(
+            id = "st_${UUID.randomUUID().toString().take(8)}",
+            authorId = "me",
+            authorName = "You",
+            text = "",
+            audioUri = audioUri,
+            audioDurationSec = durationSec.coerceAtLeast(1),
+            backgroundHex = backgroundHex,
+            createdAt = now,
+            expiresAt = now + 86_400_000L,
+            audience = audience,
+            excludedIds = excludedIds,
+            isViewedByMe = true
+        )
+        commit { snap ->
+            snap.copy(statuses = listOf(status) + snap.statuses)
+        }
+    }
+
+    fun replyToStatus(statusId: String, replyText: String): Boolean {
+        val trimmed = replyText.trim()
+        if (trimmed.isEmpty()) return false
+        val status = _snapshot.value.statuses.find { it.id == statusId } ?: return false
+        commit { snap ->
+            snap.copy(
+                statuses = snap.statuses.map { st ->
+                    if (st.id == statusId) st.copy(replies = st.replies + trimmed) else st
+                }
+            )
+        }
+        val targetChatId = if (status.authorId == "me") "status_notes" else status.authorId
+        val targetName = if (status.authorId == "me") status.authorName else status.authorName
+        val label = if (status.text.isNotBlank()) status.text.take(40) else "Status"
+        sendMessage(
+            chatId = targetChatId,
+            chatName = targetName,
+            text = "↩ [$label]: $trimmed"
+        )
+        return true
     }
 
     // ---------- Calls & Call Links ----------
@@ -1259,5 +1473,186 @@ class PlatformViewModel @Inject constructor(
         return _snapshot.value.messages.flatMap { (chatId, list) ->
             list.filter { it.type == MessageType.EVENT && !it.isDeletedForEveryone }.map { chatId to it }
         }.sortedByDescending { it.second.timestamp }
+    }
+
+    // ---------- Advanced Group Moderation ----------
+
+    fun setGroupSlowMode(groupId: String, seconds: Int) {
+        val safeSeconds = seconds.coerceIn(0, 3600)
+        commit { snap ->
+            snap.copy(
+                groups = snap.groups.map {
+                    if (it.id == groupId) it.copy(slowModeSeconds = safeSeconds) else it
+                }
+            )
+        }
+    }
+
+    fun submitGroupJoinRequest(groupId: String, name: String, note: String = "") {
+        if (name.isBlank()) return
+        val req = GroupJoinRequest(
+            id = "jr_${UUID.randomUUID().toString().take(8)}",
+            userId = "usr_${UUID.randomUUID().toString().take(6)}",
+            name = name.trim(),
+            note = note.trim()
+        )
+        commit { snap ->
+            snap.copy(
+                groups = snap.groups.map {
+                    if (it.id == groupId) it.copy(joinRequests = listOf(req) + it.joinRequests) else it
+                }
+            )
+        }
+    }
+
+    fun approveJoinRequest(groupId: String, requestId: String) {
+        commit { snap ->
+            snap.copy(
+                groups = snap.groups.map { grp ->
+                    if (grp.id != groupId) grp else {
+                        val req = grp.joinRequests.find { it.id == requestId } ?: return@map grp
+                        val newMember = GroupMember(id = req.userId, name = req.name, role = GroupRole.MEMBER)
+                        grp.copy(
+                            joinRequests = grp.joinRequests.filterNot { it.id == requestId },
+                            members = if (grp.members.any { it.id == req.userId }) grp.members else grp.members + newMember
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun rejectJoinRequest(groupId: String, requestId: String) {
+        commit { snap ->
+            snap.copy(
+                groups = snap.groups.map { grp ->
+                    if (grp.id != groupId) grp else grp.copy(
+                        joinRequests = grp.joinRequests.filterNot { it.id == requestId }
+                    )
+                }
+            )
+        }
+    }
+
+    fun toggleMemberMute(groupId: String, memberId: String) {
+        commit { snap ->
+            snap.copy(
+                groups = snap.groups.map { grp ->
+                    if (grp.id != groupId) grp else grp.copy(
+                        members = grp.members.map { m ->
+                            if (m.id == memberId && m.role != GroupRole.OWNER) m.copy(isMuted = !m.isMuted) else m
+                        }
+                    )
+                }
+            )
+        }
+    }
+
+    fun removeGroupMember(groupId: String, memberId: String) {
+        commit { snap ->
+            snap.copy(
+                groups = snap.groups.map { grp ->
+                    if (grp.id != groupId) grp else grp.copy(
+                        members = grp.members.filterNot { it.id == memberId && it.role != GroupRole.OWNER }
+                    )
+                }
+            )
+        }
+    }
+
+    fun banGroupMember(groupId: String, memberId: String, reason: String = "") {
+        commit { snap ->
+            snap.copy(
+                groups = snap.groups.map { grp ->
+                    if (grp.id != groupId) grp else {
+                        val target = grp.members.find { it.id == memberId && it.role != GroupRole.OWNER } ?: return@map grp
+                        val ban = GroupBannedMember(userId = target.id, name = target.name, reason = reason.trim())
+                        grp.copy(
+                            members = grp.members.filterNot { it.id == target.id },
+                            bannedMembers = listOf(ban) + grp.bannedMembers.filterNot { it.userId == target.id }
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun unbanGroupMember(groupId: String, userId: String) {
+        commit { snap ->
+            snap.copy(
+                groups = snap.groups.map { grp ->
+                    if (grp.id != groupId) grp else grp.copy(
+                        bannedMembers = grp.bannedMembers.filterNot { it.userId == userId }
+                    )
+                }
+            )
+        }
+    }
+
+    // ---------- Live SSE Real-Time Handlers ----------
+
+    fun setServerOnline(online: Boolean) {
+        _serverOnline.value = online
+    }
+
+    fun applyIncomingRemoteMessage(
+        chatId: String,
+        chatName: String,
+        messageId: String,
+        senderId: String,
+        senderName: String,
+        text: String,
+        timestamp: Long
+    ) {
+        val currentList = _snapshot.value.messages[chatId].orEmpty()
+        if (currentList.any { it.id == messageId }) return
+        val incoming = Message(
+            id = messageId,
+            senderPhoneNumber = senderId,
+            senderName = senderName,
+            message = text,
+            timestamp = timestamp,
+            status = MessageStatus.DELIVERED,
+            deliveredAt = System.currentTimeMillis()
+        )
+        commit { snap ->
+            val existingMeta = snap.chats[chatId] ?: ChatMeta(chatId = chatId, name = chatName)
+            snap.copy(
+                messages = snap.messages + (chatId to (snap.messages[chatId].orEmpty() + incoming)),
+                chats = snap.chats + (chatId to existingMeta.copy(
+                    lastMessage = text,
+                    lastTime = timestamp,
+                    unreadCount = existingMeta.unreadCount + 1
+                ))
+            )
+        }
+    }
+
+    fun applyRemoteTyping(chatId: String, userName: String, typing: Boolean) {
+        _typingUsers.update { current ->
+            if (typing) current + (chatId to userName) else current - chatId
+        }
+    }
+
+    fun applyRemotePresence(userId: String, online: Boolean, lastSeen: Long) {
+        val chat = _snapshot.value.chats[userId] ?: return
+        commit { snap ->
+            val current = snap.chats[userId] ?: return@commit snap
+            snap.copy(
+                chats = snap.chats + (userId to current.copy(isOnline = online, lastSeenAt = lastSeen))
+            )
+        }
+    }
+
+    fun markLastSentTimestampForSlowMode(chatId: String, nowMs: Long = System.currentTimeMillis()) {
+        commit { snap ->
+            snap.copy(
+                groups = snap.groups.map { grp ->
+                    if (grp.id != chatId) grp else grp.copy(
+                        lastMemberMessageAt = grp.lastMemberMessageAt + ("me" to nowMs)
+                    )
+                }
+            )
+        }
     }
 }

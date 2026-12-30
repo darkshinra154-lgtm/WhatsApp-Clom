@@ -58,7 +58,10 @@ import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Poll
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.ShoppingBag
@@ -197,6 +200,10 @@ fun ChatScreen(
     var showProductDialog by remember { mutableStateOf(false) }
     var showLabelDialog by remember { mutableStateOf(false) }
     var showStickerMode by remember { mutableStateOf(false) }
+    var showScheduleDialog by remember { mutableStateOf(false) }
+    var pendingVoicePath by remember { mutableStateOf<String?>(null) }
+    var pendingVoiceDuration by remember { mutableIntStateOf(0) }
+    var isPreviewPlaying by remember { mutableStateOf(false) }
 
     // Voice recording state
     val voiceRecorder = remember(context) { VoiceRecorderHelper(context) }
@@ -224,6 +231,15 @@ fun ChatScreen(
     LaunchedEffect(chatId) {
         platformViewModel.ensureChatExists(chatId, contactName, isGroup)
         platformViewModel.markChatRead(chatId)
+        val savedDraft = platformViewModel.getDraft(chatId)
+        if (savedDraft.isNotBlank() && messageText.isBlank()) {
+            messageText = savedDraft
+        }
+    }
+
+    LaunchedEffect(messageText, chatId) {
+        delay(250L)
+        platformViewModel.saveDraft(chatId, messageText)
     }
 
     val displayedMessages = remember(allMessages, searchQuery) {
@@ -852,16 +868,8 @@ fun ChatScreen(
                                 val recorded = voiceRecorder.stopRecording()
                                 isRecording = false
                                 recorded?.let { (file, duration) ->
-                                    platformViewModel.sendMessage(
-                                        chatId = chatId,
-                                        chatName = contactName,
-                                        text = "",
-                                        type = MessageType.VOICE,
-                                        replyTo = replyTarget,
-                                        mediaUri = file.absolutePath,
-                                        voiceDurationSec = duration
-                                    )
-                                    replyTarget = null
+                                    pendingVoicePath = file.absolutePath
+                                    pendingVoiceDuration = duration
                                 }
                             },
                             shape = CircleShape,
@@ -928,6 +936,16 @@ fun ChatScreen(
                                     )
                                 }
                                 IconButton(
+                                    onClick = { showScheduleDialog = true },
+                                    modifier = Modifier.testTag("chat_schedule_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Schedule,
+                                        contentDescription = if (strings.isRtl) "جدولة رسالة" else "Schedule message",
+                                        tint = colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                IconButton(
                                     onClick = { showAttachmentSheet = true },
                                     modifier = Modifier.testTag("chat_attachment_button")
                                 ) {
@@ -950,12 +968,25 @@ fun ChatScreen(
                                         platformViewModel.editMessage(chatId, editing.id, messageText)
                                         editingMessage = null
                                     } else {
-                                        platformViewModel.sendMessage(
+                                        val remaining = platformViewModel.slowModeRemainingSeconds(chatId)
+                                        if (remaining > 0) {
+                                            Toast.makeText(
+                                                context,
+                                                if (strings.isRtl) "الوضع البطيء: انتظر $remaining ث" else "Slow mode: wait ${remaining}s",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                            return@Surface
+                                        }
+                                        val sent = platformViewModel.sendMessage(
                                             chatId = chatId,
                                             chatName = contactName,
                                             text = messageText.trim(),
                                             replyTo = replyTarget
                                         )
+                                        if (sent) {
+                                            platformViewModel.markLastSentTimestampForSlowMode(chatId)
+                                            platformViewModel.saveDraft(chatId, "")
+                                        }
                                         replyTarget = null
                                     }
                                     messageText = ""
@@ -1497,6 +1528,189 @@ fun ChatScreen(
             text = { Text(text) },
             confirmButton = {
                 TextButton(onClick = { summaryDialogText = null }) { Text(strings.close) }
+            }
+        )
+    }
+
+    // Voice Note Preview Dialog (listen before sending!)
+    pendingVoicePath?.let { path ->
+        AlertDialog(
+            onDismissRequest = {
+                voicePlayer.stop()
+                isPreviewPlaying = false
+                pendingVoicePath = null
+            },
+            title = { Text(if (strings.isRtl) "معاينة التسجيل الصوتي" else "Voice Note Preview") },
+            text = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    IconButton(
+                        onClick = {
+                            isPreviewPlaying = voicePlayer.playOrPause(
+                                path = path,
+                                speed = 1.0f,
+                                onProgress = {},
+                                onCompleted = { isPreviewPlaying = false }
+                            )
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(colorScheme.primaryContainer)
+                    ) {
+                        Icon(
+                            imageVector = if (isPreviewPlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                            contentDescription = if (isPreviewPlaying) "Pause" else "Play",
+                            tint = colorScheme.primary
+                        )
+                    }
+                    Text(
+                        text = String.format(Locale.US, "%d:%02d", pendingVoiceDuration / 60, pendingVoiceDuration % 60),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        voicePlayer.stop()
+                        isPreviewPlaying = false
+                        platformViewModel.sendMessage(
+                            chatId = chatId,
+                            chatName = contactName,
+                            text = "",
+                            type = MessageType.VOICE,
+                            replyTo = replyTarget,
+                            mediaUri = path,
+                            voiceDurationSec = pendingVoiceDuration
+                        )
+                        replyTarget = null
+                        pendingVoicePath = null
+                    },
+                    modifier = Modifier.testTag("voice_preview_send_button")
+                ) {
+                    Text(strings.send)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        voicePlayer.stop()
+                        isPreviewPlaying = false
+                        runCatching { java.io.File(path).delete() }
+                        pendingVoicePath = null
+                    }
+                ) {
+                    Text(strings.cancel)
+                }
+            }
+        )
+    }
+
+    // Schedule Message Dialog + Queued Scheduled Messages
+    if (showScheduleDialog) {
+        var scheduleText by remember { mutableStateOf(messageText) }
+        var delayMinutes by remember { mutableIntStateOf(60) }
+        val queuedForChat = snapshot.scheduledMessages.filter {
+            it.chatId == chatId && it.status == com.example.whatsapp.models.ScheduledMessageStatus.SCHEDULED
+        }
+        AlertDialog(
+            onDismissRequest = { showScheduleDialog = false },
+            title = { Text(if (strings.isRtl) "جدولة رسالة" else "Schedule Message") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = scheduleText,
+                        onValueChange = { scheduleText = it },
+                        placeholder = { Text(strings.messageHint) },
+                        maxLines = 3,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("schedule_message_input")
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            15 to if (strings.isRtl) "15 د" else "15m",
+                            60 to if (strings.isRtl) "ساعة" else "1h",
+                            180 to if (strings.isRtl) "3 س" else "3h",
+                            1440 to if (strings.isRtl) "غدًا" else "24h"
+                        ).forEach { (mins, label) ->
+                            Surface(
+                                color = if (delayMinutes == mins) colorScheme.primaryContainer else colorScheme.surfaceVariant,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.clickable { delayMinutes = mins }
+                            ) {
+                                Text(
+                                    text = label,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    color = if (delayMinutes == mins) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                        }
+                    }
+                    if (queuedForChat.isNotEmpty()) {
+                        HorizontalDivider()
+                        Text(
+                            text = if (strings.isRtl) "المجدولة (${queuedForChat.size})" else "Scheduled (${queuedForChat.size})",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        queuedForChat.take(3).forEach { item ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = item.text,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(onClick = { platformViewModel.sendScheduledNow(item.id) }) {
+                                    Text(strings.send)
+                                }
+                                TextButton(onClick = { platformViewModel.cancelScheduledMessage(item.id) }) {
+                                    Text(strings.cancel, color = colorScheme.error)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = scheduleText.isNotBlank(),
+                    onClick = {
+                        val targetTime = System.currentTimeMillis() + delayMinutes * 60_000L
+                        platformViewModel.scheduleMessage(chatId, contactName, scheduleText, targetTime)
+                        messageText = ""
+                        platformViewModel.saveDraft(chatId, "")
+                        showScheduleDialog = false
+                        Toast.makeText(
+                            context,
+                            if (strings.isRtl) "تمت جدولة الرسالة" else "Message scheduled",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    },
+                    modifier = Modifier.testTag("schedule_confirm_button")
+                ) {
+                    Text(strings.confirm)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showScheduleDialog = false }) { Text(strings.cancel) }
             }
         )
     }

@@ -222,4 +222,99 @@ class StartupRobolectricTest {
         assertTrue(encoded.contains("catalog"))
         assertTrue(encoded.contains("linkedDevices"))
     }
+
+    @Test
+    fun `drafts and scheduled messages persist dispatch and cancel properly`() {
+        val store = HybridStore(context)
+        val vm = PlatformViewModel(store)
+        vm.ensureChatExists("chat_1", "Alice")
+        vm.saveDraft("chat_1", "Half typed message")
+        assertEquals("Half typed message", vm.getDraft("chat_1"))
+
+        val future = System.currentTimeMillis() + 60_000L
+        val sch = vm.scheduleMessage("chat_1", "Alice", "Scheduled hello", future)
+        assertNotNull(sch)
+        assertEquals(0, vm.dispatchDueScheduledMessages(System.currentTimeMillis()))
+
+        // Advance time past scheduledFor to trigger dispatch
+        val dispatched = vm.dispatchDueScheduledMessages(future + 1000L)
+        assertEquals(1, dispatched)
+        assertTrue(vm.snapshot.value.messages["chat_1"]?.any { it.message == "Scheduled hello" } == true)
+
+        val cancelled = vm.scheduleMessage("chat_1", "Alice", "Will cancel", future + 120_000L)!!
+        vm.cancelScheduledMessage(cancelled.id)
+        val updated = vm.snapshot.value.scheduledMessages.find { it.id == cancelled.id }
+        assertEquals(com.example.whatsapp.models.ScheduledMessageStatus.CANCELLED, updated?.status)
+    }
+
+    @Test
+    fun `group slow mode, join requests, mute, ban and unban work accurately`() {
+        val store = HybridStore(context)
+        val vm = PlatformViewModel(store)
+        val grp = vm.createGroup("Mod Group", "Testing moderation", listOf("Bob"))
+
+        // Submit and approve join request
+        vm.submitGroupJoinRequest(grp.id, "Charlie", "Hi!")
+        val reqId = vm.snapshot.value.groups.first { it.id == grp.id }.joinRequests.first().id
+        vm.approveJoinRequest(grp.id, reqId)
+        assertTrue(vm.snapshot.value.groups.first { it.id == grp.id }.members.any { it.name == "Charlie" })
+
+        // Mute & unmute Bob
+        val bobId = vm.snapshot.value.groups.first { it.id == grp.id }.members.first { it.name == "Bob" }.id
+        vm.toggleMemberMute(grp.id, bobId)
+        assertTrue(vm.snapshot.value.groups.first { it.id == grp.id }.members.first { it.id == bobId }.isMuted)
+
+        // Ban & unban Bob
+        vm.banGroupMember(grp.id, bobId, "Spam")
+        val afterBan = vm.snapshot.value.groups.first { it.id == grp.id }
+        assertTrue(afterBan.members.none { it.id == bobId })
+        assertTrue(afterBan.bannedMembers.any { it.userId == bobId })
+        vm.unbanGroupMember(grp.id, bobId)
+        assertTrue(vm.snapshot.value.groups.first { it.id == grp.id }.bannedMembers.isEmpty())
+
+        // Slow mode blocks non-admin if we demote self for test check
+        vm.setGroupSlowMode(grp.id, 60)
+        assertEquals(60, vm.snapshot.value.groups.first { it.id == grp.id }.slowModeSeconds)
+        vm.updateMemberRole(grp.id, "me", com.example.whatsapp.models.GroupRole.MEMBER)
+        assertTrue(vm.sendMessage(grp.id, grp.name, "First msg"))
+        assertEquals(false, vm.sendMessage(grp.id, grp.name, "Too fast"))
+    }
+
+    @Test
+    fun `status voice & replies, channel categories & polls, biometric PIN check, and SSE handlers work`() {
+        val store = HybridStore(context)
+        val vm = PlatformViewModel(store)
+
+        vm.addVoiceStatus(audioUri = "/tmp/sample.m4a", durationSec = 9)
+        val st = vm.snapshot.value.statuses.first()
+        assertEquals(9, st.audioDurationSec)
+        assertTrue(vm.replyToStatus(st.id, "Nice audio!"))
+        assertEquals(1, vm.snapshot.value.statuses.first { it.id == st.id }.replies.size)
+
+        vm.createChannel("Digital Tech", "Updates", category = "Tech")
+        val ch = vm.snapshot.value.channels.first()
+        assertEquals("Tech", ch.category)
+        assertTrue(ch.isVerified)
+        vm.publishChannelPoll(ch.id, "Favorite?", listOf("Dark", "Light"))
+        val postId = vm.snapshot.value.channels.first { it.id == ch.id }.posts.first().id
+        vm.voteChannelPoll(ch.id, postId, "Dark")
+        assertEquals(1, vm.snapshot.value.channels.first { it.id == ch.id }.posts.first { it.id == postId }.pollVotes["Dark"]?.size)
+
+        // Constant-time PIN check
+        assertTrue(com.example.whatsapp.security.BiometricAuthHelper.verifyPinConstantTime("1234", "1234"))
+        assertEquals(false, com.example.whatsapp.security.BiometricAuthHelper.verifyPinConstantTime("1235", "1234"))
+        assertEquals(false, com.example.whatsapp.security.BiometricAuthHelper.verifyPinConstantTime("123", "1234"))
+
+        // SSE remote handlers deduplicate messages and update typing/presence
+        vm.applyIncomingRemoteMessage("rem_1", "Remote", "m1", "u2", "Remote", "Hey", 1000L)
+        vm.applyIncomingRemoteMessage("rem_1", "Remote", "m1", "u2", "Remote", "Hey", 1000L)
+        assertEquals(1, vm.snapshot.value.messages["rem_1"]?.size)
+        vm.applyRemoteTyping("rem_1", "Remote", true)
+        assertEquals("Remote", vm.typingUsers.value["rem_1"])
+        vm.applyRemoteTyping("rem_1", "Remote", false)
+        assertNull(vm.typingUsers.value["rem_1"])
+        vm.applyRemotePresence("rem_1", true, 2000L)
+        assertTrue(vm.snapshot.value.chats["rem_1"]?.isOnline == true)
+    }
 }
+

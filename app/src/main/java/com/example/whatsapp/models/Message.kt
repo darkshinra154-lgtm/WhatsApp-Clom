@@ -71,5 +71,7 @@ data class Message(
     val productPrice: Double = 0.0,
     val productCurrency: String = "USD",
     val stickerEmoji: String? = null,
-    val stickerPack: String? = null
+    val stickerPack: String? = null,
+    val deliveredAt: Long? = null,
+    val readAt: Long? = null
 )
