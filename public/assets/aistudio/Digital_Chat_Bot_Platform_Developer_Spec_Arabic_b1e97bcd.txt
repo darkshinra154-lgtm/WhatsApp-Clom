@@ -1,0 +1,1679 @@
+====================================================================
+DIGITAL CHAT — BOT PLATFORM & DEVELOPER ECOSYSTEM
+وثيقة المتطلبات الشاملة لنظام البوتات ومصنع البوتات ومكتبة المطورين
+====================================================================
+
+الإصدار: 1.0
+تاريخ إعداد الوثيقة: 1 يناير 2027
+اللغة الأساسية: العربية، مع دعم كامل للإنجليزية وبقية اللغات
+المشروع المستهدف: Digital Chat
+نوع الوثيقة: Product Requirements + UX/UI Specification + API/SDK Architecture
+المرجع الوظيفي: تجربة Telegram Bots وBotFather وBot API ومكتبات Node.js، مع تصميم نظام أصلي مستقل داخل Digital Chat.
+
+====================================================================
+0) تعليمات أساسية لفريق التنفيذ وGoogle AI Studio
+====================================================================
+
+هذه الوثيقة مواصفات تنفيذ وليست مجرد أفكار أو قائمة شكلية. المطلوب دمج منصة بوتات حقيقية داخل Digital Chat، بحيث يستطيع المستخدم إنشاء بوت وإدارته، ويستطيع المطور كتابة كود JavaScript/Node.js باستخدام مكتبة رسمية خاصة بالمنصة، ثم تشغيل البوت وربطه برسائل ومستخدمي ومجموعات وقنوات Digital Chat.
+
+قواعد إلزامية:
+1. لا تنشئ واجهات تجريبية بأزرار لا تعمل. كل زر أو خيار ظاهر يجب أن يكون متصلاً بوظيفة Backend حقيقية أو يوضح صراحة أنه غير متاح بعد.
+2. لا تكتفِ بإنشاء BotFather شكلي. أنشئ دورة حياة كاملة للبوت: إنشاء، اسم مستخدم، ملف تعريفي، توكن، إعدادات، أوامر، صلاحيات، تشغيل، إيقاف، تدوير التوكن، سجلات، حذف ونقل ملكية.
+3. لا تضع منطق البوتات داخل Activity أو داخل واجهة Android. كل العمليات الحساسة في Node.js Backend، والواجهة عميل API فقط.
+4. يجب أن تكون مكتبة Node.js رسمية، موثقة، قابلة للتثبيت بواسطة npm، ولها أمثلة واختبارات وإصدارات واضحة.
+5. يجب دعم ESM وCommonJS في المكتبة إن أمكن، وأن يكون الاستخدام الأساسي JavaScript خالصاً. يمكن توفير TypeScript declarations اختيارية دون فرض TypeScript على المطور.
+6. اجعل الخادم متوافقاً مع Termux قدر الإمكان: Node.js، دون Docker كشرط تشغيل، ودون الاعتماد الإجباري على PostgreSQL أو MongoDB أو Firebase أو Supabase.
+7. استخدم طبقة تخزين قابلة للاستبدال. يمكن أن يبدأ الإصدار الأول بملفات JSON منظمة مع كتابة ذرية وقفل للعمليات ونسخ احتياطية، لكن لا تكتب قاعدة البيانات بطريقة تجعل التوسع أو الانتقال إلى محرك آخر مستحيلاً.
+8. لا تشغّل كود مطورين مجهولين داخل عملية الخادم الرئيسية ولا تستخدم eval أو Function لتشغيل نصوص يرسلها المستخدم.
+9. حافظ على فصل كامل بين صلاحيات مالك المنصة، ومالك البوت، ومدير البوت، والمطور المضاف إلى المشروع، ومستخدم البوت.
+10. لا تخترع توافقاً مع Telegram أو وصولاً إلى Telegram. هذه منصة بوتات داخل Digital Chat، تستلهم مفاهيم Telegram وتقدم API ومكتبة خاصة بها.
+11. أنشئ حالات التحميل والفراغ وعدم الاتصال والفشل والصلاحيات المرفوضة والنجاح، ورسائل خطأ مفهومة بالعربية والإنجليزية.
+12. يجب ألا يؤدي فشل تشغيل بوت واحد إلى إيقاف بقية المنصة أو بقية البوتات.
+
+المخرجات المطلوبة داخل المستودع الواحد:
+- تطبيق Android أصلي بـ Kotlin لواجهات Digital Chat وواجهات إدارة البوتات.
+- Backend بـ Node.js مسؤول عن API والبوتات والتوكنات والتحديثات والأحداث.
+- مكتبة SDK رسمية للمطورين.
+- CLI لإنشاء مشاريع البوتات وفحصها وتشغيلها محلياً.
+- توثيق API وSDK وأمثلة جاهزة.
+- لوحة مطور داخل التطبيق أو لوحة ويب إدارية متجاوبة إن كان المشروع يحتوي بالفعل على Web Admin.
+- نظام Bot Manager شبيه وظيفياً بـ BotFather.
+- نظام تشغيل/استقبال تحديثات Polling وWebhook.
+- نظام صلاحيات وأمان وسجلات ومراقبة.
+
+====================================================================
+1) الرؤية العامة ومكونات النظام
+====================================================================
+
+أنشئ منظومة مكونة من الطبقات التالية:
+
+A. Bot Manager (بديل BotFather داخل Digital Chat)
+واجهة محادثة وأيضاً واجهة رسومية لإنشاء البوتات وإدارتها. يستطيع المستخدم إرسال أوامر مثل /newbot و/mybots و/token و/setcommands، كما يستطيع تنفيذ العمليات نفسها من صفحات مرئية وأزرار.
+
+B. Bot Accounts
+كل بوت حساب مستقل داخل Digital Chat، له Bot ID ثابت، واسم عرض، وUsername فريد، وصورة، ووصف، وحالة، ومالك، وإعدادات، وتوكن أو أكثر بحسب بيئة التشغيل.
+
+C. Bot API Server
+واجهة HTTP API موحدة لإرسال الرسائل وتعديلها وحذفها وإدارة المحادثات والأعضاء والملفات والأزرار والأحداث.
+
+D. Update/Event Delivery
+طبقة تستقبل أحداث Digital Chat وتحوّلها إلى Updates موحدة تصل إلى المطور من خلال Long Polling أو Webhook، مع ترتيب وتكرار مضبوطين وإمكانية إعادة المحاولة.
+
+E. Node.js SDK
+مكتبة رسمية تسهّل إنشاء البوتات من خلال أوامر ومستمعات وMiddleware وContext وSessions وKeyboards وPlugins.
+
+F. Bot Runtime / Developer Hosting
+تشغيل كود البوت لدى المطور نفسه عبر Polling أو Webhook. ويمكن إضافة خدمة استضافة اختيارية لاحقاً، لكن لا تشغّل أكواد المستخدمين غير الموثوقة داخل عملية API الرئيسية.
+
+G. Developer Portal
+لوحة للمطورين لإدارة المشاريع والفرق والمفاتيح والبيئات والـWebhooks والسجلات والاختبارات والإحصاءات والإصدارات.
+
+H. Bot Store / Discovery
+دليل اختياري لاكتشاف البوتات العامة وتصنيفها وتقييمها والإبلاغ عنها.
+
+I. Owner Admin
+لوحة مالك المنصة لإدارة جميع البوتات والمطورين والتوكنات المشتبه بها والبلاغات والحدود ومراقبة النظام.
+
+====================================================================
+2) نظام Bot Manager / BotFather
+====================================================================
+
+2.1 الهوية والسلوك
+- اسم مقترح: Digital Bot Manager أو BotFather DC. الاسم قابل للتغيير من إعدادات مالك المنصة.
+- حساب نظام رسمي موثق داخل Digital Chat.
+- لا يمكن للمستخدم العادي انتحال حساب النظام أو استخدام نفس شارة التوثيق.
+- واجهة المحادثة تظهر رسائل إرشادية، وأزرار Inline أسفل الرسائل، وقائمة أوامر واضحة.
+- عند تنفيذ خطوة حساسة، اعرض ملخصاً ثم اطلب تأكيداً صريحاً.
+- كل عملية تسجل في Audit Log مع هوية المنفذ ووقت العملية والنتيجة.
+
+2.2 الأوامر الأساسية
+نفذ الأوامر التالية عبر المحادثة وعبر واجهة رسومية متطابقة الوظائف:
+
+/start
+يعرض تعريفاً مختصراً بالنظام وزر Create bot وزر My bots وزر Developer Center وزر Documentation.
+
+/help
+يعرض جميع الأوامر المتاحة مع شرح مختصر وأمثلة.
+
+/newbot
+بدء Wizard إنشاء بوت جديد.
+
+/mybots
+قائمة كل البوتات التي يملكها المستخدم أو لديه صلاحية إدارتها.
+
+/token
+إصدار أو إعادة إصدار توكن للبوت بعد تحقق أمني وتأكيد المالك.
+
+/revoke أو /rotatetoken
+إبطال التوكن الحالي وإصدار توكن بديل. يجب إظهار تحذير بأن التطبيقات المتصلة بالتوكن القديم ستتوقف.
+
+/setname
+تغيير اسم العرض.
+
+/setusername
+تغيير اسم المستخدم بعد التحقق من التوفر والقواعد.
+
+/setdescription
+تغيير وصف البوت.
+
+/setabout
+تغيير النبذة المختصرة.
+
+/setuserpic
+رفع صورة البوت أو تغييرها.
+
+/setcommands
+إضافة الأوامر وتعديلها وترتيبها وتحديد اللغة والنطاق.
+
+/setmenu
+تحديد زر القائمة الذي يظهر بجانب مربع الكتابة: قائمة أوامر أو Mini App أو رابط.
+
+/setjoingroups
+السماح أو منع إضافة البوت إلى المجموعات.
+
+/setprivacy
+تحديد مستوى استقبال رسائل المجموعات وفق الصلاحيات والخصوصية.
+
+/setinline
+تفعيل أو تعطيل وضع Inline.
+
+/setwebhook
+تسجيل Webhook والتحقق منه.
+
+/deletewebhook
+إزالة Webhook والتحويل إلى Polling عند الحاجة.
+
+/getwebhookinfo
+عرض حالة Webhook وعدد الأحداث المعلقة وآخر خطأ.
+
+/setdescription أو /setabout حسب اللغة
+يمكن تعيين الترجمات لكل لغة.
+
+/setdomain
+ربط نطاق موثوق بميزات تسجيل الدخول أو Mini Apps إن كانت هذه الميزات منفذة.
+
+/setpermissions
+إدارة أذونات البوت في المحادثات والمجموعات والقنوات.
+
+/setprivacy
+تحديد الرسائل والأحداث التي يستطيع البوت استقبالها. يجب أن يكون الوضع الأقل وصولاً هو الافتراضي.
+
+/setinlineplaceholder
+تحديد النص الإرشادي في البحث Inline.
+
+/setmaintenance
+تشغيل وضع الصيانة للبوت مع رسالة افتراضية للمستخدمين.
+
+/stats
+عرض إحصاءات البوت الأساسية.
+
+/logs
+فتح سجلات التشغيل والأخطاء مع إخفاء البيانات السرية.
+
+/transferownership
+بدء نقل الملكية مع مصادقة إضافية وتأكيد من الطرفين.
+
+/deletebot
+طلب حذف البوت بعد تأكيد مزدوج وشرح أثر الحذف.
+
+2.3 تدفق إنشاء بوت /newbot
+الخطوة 1: يختار المستخدم Create New Bot.
+الخطوة 2: يدخل Display Name. اسم العرض قابل للتكرار.
+الخطوة 3: يدخل Username. يجب أن يكون فريداً، غير محجوز، مطابقاً لقواعد الرموز والطول التي تحددها المنصة، ولا ينتحل اسماً رسمياً أو علامة محمية.
+الخطوة 4: يحدد نوع البوت: عام، خاص، دعم فني، مجتمع، أعمال، متجر، ألعاب، AI، أو غير ذلك. النوع تصنيفي ويمكن تغييره.
+الخطوة 5: يرفع صورة اختيارية ويكتب وصفاً ونبذة.
+الخطوة 6: يحدد هل يسمح بإضافته إلى المجموعات والقنوات.
+الخطوة 7: يحدد الخصوصية الافتراضية: رسائل مباشرة فقط، أو أوامر/منشن/ردود في المجموعات، أو وصول أوسع بعد توضيح التحذير.
+الخطوة 8: يراجع ملخصاً كاملاً.
+الخطوة 9: ينشأ Bot ID وملف البوت وسجلات الملكية، ثم يصدر Access Token.
+الخطوة 10: يعرض التوكن مرة واحدة مع زر Copy وزر إخفاء/إظهار وتنبيه بعدم مشاركته.
+الخطوة 11: تعرض صفحة Getting Started مع زر تنزيل مثال Node.js، ونسخ npm install، وزر Test Bot.
+
+2.4 صفحة /mybots
+قائمة تشمل:
+- صورة البوت واسمه وUsername.
+- نوع البوت وحالة التشغيل: Running / Stopped / Error / Not configured.
+- عدد المستخدمين النشطين وآخر نشاط.
+- آخر تحديث أو خطأ.
+- أزرار: Open Bot, Manage, Developer Settings, Rotate Token, View Logs, Pause, Delete.
+- البحث والفرز والتصفية.
+- دعم تحديد أكثر من بوت لتنفيذ إجراء جماعي آمن مثل إيقافها أو تصدير إعداداتها.
+
+2.5 تعديل الملف التعريفي
+- اسم العرض.
+- Username.
+- صورة مربعة وأيقونة عالية الجودة.
+- صورة غلاف اختيارية.
+- وصف طويل يظهر للمستخدم قبل بدء التفاعل.
+- About مختصر.
+- لغة أساسية.
+- روابط الموقع والدعم والخصوصية والشروط.
+- شارة موثق لا تمنح إلا من إدارة المنصة بعد التحقق.
+- معاينة Profile كما يراه مستخدم Digital Chat.
+
+2.6 حذف ونقل الملكية
+- حذف البوت عملية غير قابلة للعكس بعد فترة تأكيد قابلة للضبط.
+- يمكن توفير فترة استرجاع قصيرة قبل الحذف النهائي.
+- لا تحذف سجلات مالية أو سجلات مكافحة الاحتيال التي يجب الاحتفاظ بها قانونياً؛ تعامل معها حسب سياسة الخصوصية.
+- نقل الملكية عملية منفصلة تتطلب تأكيد المالك الحالي والجديد.
+- لا تنتقل صلاحيات مالك المنصة أو صلاحيات حساب المطور تلقائياً مع البوت.
+- أرسل إشعاراً لكل أعضاء فريق التطوير.
+
+====================================================================
+3) التوكنات والمفاتيح والأمان
+====================================================================
+
+3.1 Bot Access Token
+- توكن طويل عشوائي عالي الإنتروبيا يصدر من CSPRNG.
+- لا تستخدم Bot ID أو Username أو رقم تسلسلي داخل التوكن.
+- يعرض التوكن كاملاً مرة واحدة عند الإنشاء أو التدوير فقط.
+- يخزن Hash آمن للتحقق من التوكن، أو تخزيناً مشفراً عند الضرورة لاسترجاعه لخدمة داخلية. لا تخزن توكنات نصية مكشوفة في JSON أو Logs.
+- استخدم HTTPS حصرياً.
+- لا تضع التوكن في Query String أو URL أو رسائل الخطأ أو Analytics.
+- المكتبة تقرأ التوكن من Environment Variable أو Secret Manager، ولا تضعه في المستودع.
+- وفر زر نسخ وزر تدوير وإبطال فوري.
+- عند الاشتباه بتسريب التوكن، يستطيع المالك إبطاله فوراً ومراجعة آخر استخداماته.
+- لا يمكن استرجاع التوكن القديم بعد تدويره.
+
+3.2 أنواع المفاتيح
+أ) Bot Token: صلاحية تشغيل بوت محدد.
+ب) Developer API Key: لعمليات إدارة المشاريع أو الوصول إلى واجهات المطور، وليس لإرسال الرسائل باسم البوت إلا عند منح Scope صريح.
+ج) Webhook Secret: سر منفصل للتحقق من طلبات Webhook.
+د) App/Mini App Secret: سر مستقل للتحقق من تكامل التطبيق المصغر.
+هـ) Test Token: بيئة اختبار منفصلة عن الإنتاج.
+
+3.3 Scopes / صلاحيات دقيقة
+قسّم الوصول إلى:
+- messages:send
+- messages:edit
+- messages:delete
+- messages:read_updates
+- media:upload
+- media:read
+- chats:read
+- chats:manage
+- groups:read
+- groups:manage
+- members:read
+- members:manage
+- channels:read
+- channels:publish
+- polls:create
+- callbacks:receive
+- commands:manage
+- webhooks:manage
+- analytics:read
+- bot_profile:manage
+- payments:manage (ميزة اختيارية)
+- miniapps:manage (ميزة اختيارية)
+
+يجب أن تكون الصلاحيات الأقل هي الافتراضية. لا تمنح البوت صلاحية إدارة أعضاء أو نشر قنوات لمجرد أنه يستطيع إرسال رسالة.
+
+3.4 Webhook security
+- HTTPS إلزامي في الإنتاج.
+- Secret Header مستقل، مثال: X-DigitalChat-Webhook-Secret.
+- يفضل إضافة توقيع HMAC يتضمن Timestamp وRequest Body لمنع التزوير وإعادة الإرسال.
+- تحقق من timestamp ضمن نافذة زمنية قصيرة.
+- استخدم constant-time comparison عند مقارنة الأسرار.
+- حدد حجم Payload وعدد الطلبات.
+- لا تتبع Redirects تلقائياً إلى مضيف غير مصرح به.
+- تحقق من ملكية النطاق أو من قدرة المطور على استقبال Challenge قبل تفعيل Webhook.
+- وفر زر Send Test Event وWebhook Delivery Logs.
+
+3.5 أمان حساب المطور
+- مصادقة حساب Digital Chat.
+- دعم Passkeys أو MFA عند توفرها.
+- جلسات إدارة منفصلة عن توكنات البوت.
+- سجل الدخول والأجهزة والتغييرات الحساسة.
+- تنبيه عند إصدار توكن جديد أو تغيير Webhook أو نقل الملكية.
+- إعادة طلب المصادقة قبل حذف البوت أو تغيير مالكه أو تدوير توكن الإنتاج.
+
+====================================================================
+4) لوحة المطور Developer Portal
+====================================================================
+
+4.1 شاشة Overview
+- عدد المشاريع والبوتات.
+- حالة كل بوت.
+- عدد الرسائل والأحداث خلال 24 ساعة و7 أيام و30 يوماً.
+- المستخدمون الجدد والنشطون.
+- معدل نجاح إرسال الرسائل.
+- عدد Webhook failures.
+- آخر أخطاء مع رابط مباشر إلى Logs.
+- حدود الاستخدام الحالية واستهلاك الحصة.
+- تنبيه عند الاقتراب من Rate Limit أو Quota.
+
+4.2 شاشة Projects
+- إنشاء مشروع.
+- ربط بوت أو أكثر بالمشروع.
+- وصف المشروع والمالك والفريق.
+- بيئات Development / Staging / Production.
+- نسخ إعدادات المشروع بين البيئات دون نسخ توكنات الإنتاج.
+- إعداد Repository URL اختيارياً.
+- تحديد SDK version.
+
+4.3 شاشة Bot Settings
+Tabs مقترحة:
+1. General: الاسم والوصف والصورة والروابط.
+2. Tokens: التوكنات والبيئات والتدوير والإبطال.
+3. Commands: الأوامر وأوصافها وترجماتها ونطاقاتها.
+4. Updates: أنواع الأحداث المستلمة.
+5. Webhooks: عناوين Webhook وسر التحقق والاختبار.
+6. Privacy: استقبال الرسائل والمجموعات.
+7. Permissions: أذونات البوت.
+8. Inline Mode: تفعيل البحث من مربع الكتابة.
+9. Mini Apps: التطبيقات المصغرة إن تم تنفيذها.
+10. Team: أعضاء المشروع وأدوارهم.
+11. Logs: سجلات الطلبات والأخطاء.
+12. Analytics: الأداء والاستخدام.
+13. Danger Zone: التدوير والحذف والنقل والإيقاف.
+
+4.4 Team & Roles
+- Owner: ملكية كاملة.
+- Admin: إعدادات وتشغيل وإدارة الأعضاء، دون نقل ملكية إن لم يمنحها المالك.
+- Developer: إدارة الكود وWebhooks والبيئات، دون صلاحية قراءة أسرار الإنتاج تلقائياً.
+- Analyst: قراءة الإحصاءات والسجلات المنقحة فقط.
+- Support: إدارة بلاغات البوت والمستخدمين وفق Scope.
+- Viewer: قراءة فقط.
+- صلاحيات مخصصة لكل مشروع.
+- دعوات أعضاء عبر رابط مؤقت أو اسم مستخدم.
+- إمكانية إلغاء الوصول فوراً.
+
+4.5 API Explorer
+- اختيار بيئة.
+- اختيار Endpoint.
+- إدخال Parameters وHeaders.
+- زر Send Request.
+- عرض Response وStatus وHeaders والمدة.
+- زر Copy as cURL وCopy as JavaScript.
+- إخفاء Authorization token في العرض والتصدير.
+- أمثلة جاهزة لكل Endpoint.
+
+4.6 Webhook Inspector
+- قائمة كل Webhook endpoints.
+- حالة آخر اختبار.
+- آخر نجاح وآخر فشل.
+- زمن الاستجابة.
+- عدد المحاولات وإعادة المحاولة القادمة.
+- Body Preview منقح.
+- Resend Event للتجربة.
+- Disable / Enable / Delete.
+
+4.7 Logs & Monitoring
+- البحث بالتاريخ وBot ID وUpdate ID وRequest ID ونوع الخطأ.
+- مستويات DEBUG/INFO/WARN/ERROR مع إخفاء الأسرار.
+- تصدير منقح.
+- لا تسجل محتوى المحادثات الكامل افتراضياً؛ اجعل مستوى حفظ المحتوى محدوداً وقابلاً للضبط وفق سياسة الخصوصية.
+- اربط كل خطأ بTrace ID.
+- اعرض Stack Trace للمطور فقط عندما يكون ذلك آمناً، ولا تكشف Stack Trace للمستخدم النهائي.
+
+====================================================================
+5) سلوك البوت داخل تطبيق Digital Chat
+====================================================================
+
+5.1 Bot Profile
+- صورة واسم وUsername وشارة Bot.
+- وصف قبل بدء المحادثة.
+- زر Start أو Open Bot.
+- زر Add to Group حسب إعدادات البوت.
+- زر Share Bot.
+- زر Website / Support إن توفر.
+- زر Launch App إذا كان للبوت Mini App.
+- معلومات خصوصية مختصرة: ما الذي يراه البوت وما الذي لا يراه.
+
+5.2 أول محادثة
+- رسالة ترحيب اختيارية يحددها المطور.
+- زر Start يظهر قبل بدء الاستخدام.
+- عرض قائمة أوامر البوت.
+- زر القائمة بجانب حقل الكتابة.
+- إظهار حالة البوت: يعمل، متوقف مؤقتاً، أو يوجد تأخير.
+- عند توقف البوت، لا تعرض حالة مزيفة مثل Online. اعرض رسالة واضحة.
+
+5.3 Composer / حقل الرسائل
+- إدخال نص عادي.
+- إرسال صور وفيديو وصوت وملفات ومستندات ومواقع وجهات اتصال حسب الصلاحيات.
+- زر إرفاق.
+- زر أو قائمة الأوامر.
+- زر Menu.
+- دعم Markdown أو Rich Text آمن.
+- مؤشر إرسال وفشل وإعادة المحاولة.
+- دعم الرد على رسالة المستخدم أو رسالة البوت إذا كان ذلك مسموحاً.
+
+5.4 أنواع واجهات الرد
+- Reply Keyboard: لوحة أزرار تظهر محل لوحة المفاتيح أو فوقها. الضغط يرسل نص الزر إلى المحادثة.
+- Inline Keyboard: أزرار تحت الرسالة لا ترسل نصاً افتراضياً؛ ترسل Callback Event أو تفتح URL أو تفتح Mini App أو تنفذ Copy.
+- Force Reply: توجيه المستخدم للرد على رسالة محددة.
+- Remove Keyboard: إزالة لوحة الرد.
+- Menu Button: قائمة أوامر أو تطبيق.
+- Quick Replies: ردود سريعة قابلة للتخصيص.
+
+5.5 Inline Keyboard button types
+- Callback: يستدعي Handler لدى البوت.
+- URL: يفتح رابطاً بعد التحقق من السلامة.
+- Web/Mini App: يفتح شاشة تطبيق مصغر داخل Digital Chat.
+- Copy Text: ينسخ نصاً.
+- Switch/Inline Query: يفتح البحث أو يملأ مربع الكتابة بمدخل للبوت.
+- Request Data: يطلب موقعاً أو جهة اتصال أو مستخدم/مجموعة بموافقة صريحة.
+- Disabled: زر للعرض فقط.
+- Confirm: يطلب تأكيداً قبل الإجراء الحساس.
+- Buttons can have labels, icons, disabled state, loading state and accessibility descriptions.
+
+5.6 حالات الرسائل
+- queued, sending, sent, delivered, read إن كانت المنصة تدعمها.
+- failed مع Retry.
+- edited.
+- deleted.
+- pinned.
+- media processing.
+- callback processing.
+- لا تعرض delivered/read إذا لم تتوفر إشارة موثوقة من نظام الرسائل.
+
+====================================================================
+6) API features التي يجب أن تدعمها المنصة
+====================================================================
+
+6.1 الرسائل
+- sendMessage.
+- sendPhoto.
+- sendVideo.
+- sendAudio.
+- sendVoice.
+- sendDocument.
+- sendAnimation.
+- sendSticker.
+- sendLocation.
+- sendVenue.
+- sendContact.
+- sendPoll.
+- sendMediaGroup / album.
+- sendTypingAction / presence indicator.
+- replyToMessage.
+- editMessageText.
+- editMessageCaption.
+- editMessageMedia.
+- editMessageReplyMarkup.
+- deleteMessage.
+- pinMessage / unpinMessage إذا كان للبوت إذن.
+- forwardMessage / copyMessage إذا سمحت سياسة المنصة.
+- sendMessageDraft أو Streaming Drafts للردود الطويلة، مع إمكانية إيقاف التوليد.
+- silent send / notification options إن دعمتها إعدادات التطبيق.
+- link preview options.
+- protect content من النسخ أو إعادة الإرسال إذا كانت الميزة موجودة ومعلنة بوضوح.
+
+6.2 استقبال المحتوى
+- text.
+- photo.
+- video.
+- audio.
+- voice.
+- document/file.
+- sticker.
+- animation/GIF.
+- location/live location عند توفرها.
+- contact.
+- poll answer.
+- callback query.
+- message edited/deleted إذا كانت المنصة تسمح بذلك.
+- reaction added/removed.
+- member joined/left.
+- bot added/removed/promoted/demoted.
+- chat title/photo changed.
+- join request.
+- channel post.
+- forum topic created/edited/closed.
+- payment events إن أضيفت المدفوعات.
+- app opened/closed/authorized events للـMini Apps.
+
+6.3 الأوامر Commands
+- كل أمر يبدأ بالبادئة /.
+- الاسم لا يحتوي مسافات.
+- يدعم وصفاً قصيراً ووصفاً طويلاً.
+- يدعم أكثر من لغة.
+- يدعم نطاقات مختلفة: عام، مستخدم محدد، مجموعة، مسؤولو مجموعة، قناة، لغة.
+- تحقق Backend من الأمر والصلاحيات؛ لا تعتمد على أن الواجهة أخفت الأمر.
+- أوامر افتراضية موصى بها: /start و/help و/settings و/cancel.
+- /start يقبل Payload اختياري آمن ومحدود الطول.
+- /help يعرض وصفاً واختصارات.
+- /settings يفتح إعدادات المستخدم.
+- /cancel يلغي المحادثة أو المهمة متعددة الخطوات.
+- يدعم Arguments وParsing آمن.
+
+6.4 Context Object
+كل Handler يستقبل Context موحداً يحتوي حسب نوع الحدث:
+- ctx.update: كائن الحدث الكامل.
+- ctx.message: الرسالة إن وجدت.
+- ctx.from: المستخدم الذي أرسل الحدث.
+- ctx.chat: المحادثة.
+- ctx.bot: هوية البوت.
+- ctx.match: النص أو البيانات المطابقة للأمر.
+- ctx.callbackQuery: ضغط الزر.
+- ctx.state: بيانات مؤقتة للـMiddleware.
+- ctx.session: بيانات جلسة قابلة للحفظ.
+- ctx.reply(...).
+- ctx.sendPhoto(...).
+- ctx.editMessage(...).
+- ctx.answerCallback(...).
+- ctx.deleteMessage(...).
+- ctx.api: عميل API منخفض المستوى.
+- ctx.logger: Logger منقح.
+
+6.5 تحديثات Update Object
+شكل قياسي مقترح:
+{
+  "update_id": "opaque_unique_id",
+  "type": "message.created",
+  "created_at": "ISO-8601",
+  "bot_id": "bot_xxx",
+  "chat": {"id": "chat_xxx", "type": "private"},
+  "from": {"id": "user_xxx", "username": "user", "language_code": "ar"},
+  "message": {"id": "msg_xxx", "text": "Hello", "reply_to_message_id": null},
+  "data": {},
+  "delivery": {"attempt": 1, "request_id": "req_xxx"}
+}
+
+هذا مثال هيكلي وليس Schema نهائياً. استخدم Versioned Schemas مع حقل schema_version، وتأكد من عدم افتراض وجود الحقول الاختيارية.
+
+6.6 Updates Types
+- message.created
+- message.edited
+- message.deleted (وفق خصوصية النظام)
+- message.reaction.added
+- message.reaction.removed
+- callback.queried
+- command.invoked
+- chat.created
+- chat.updated
+- chat.member.joined
+- chat.member.left
+- chat.member.updated
+- chat.bot.added
+- chat.bot.removed
+- chat.bot.permissions_changed
+- group.join_request
+- channel.post.created
+- channel.post.edited
+- poll.created
+- poll.answer
+- media.uploaded
+- payment.created (اختياري)
+- miniapp.opened (اختياري)
+- miniapp.data_received (اختياري)
+- bot.paused
+- bot.resumed
+- bot.token.rotated
+- bot.webhook.failed
+
+====================================================================
+7) Polling وWebhooks وإدارة التحديثات
+====================================================================
+
+7.1 Long Polling
+- المكتبة تطلب Updates من Endpoint مخصص مع timeout.
+- يدعم offset أو cursor لتأكيد استلام الأحداث.
+- احفظ آخر Cursor تمت معالجته حتى لا تضيع الأحداث عند إعادة التشغيل.
+- نفّذ Deduplication حسب update_id.
+- لا تؤكد الحدث قبل تخزينه أو معالجته وفق سياسة واضحة.
+- استعمل Backoff تصاعدياً مع Jitter عند الخطأ.
+- لا تنفذ Short Polling المتكرر بلا داعٍ.
+- وفر graceful shutdown عند SIGINT/SIGTERM.
+
+7.2 Webhook
+- المطور يحدد HTTPS URL.
+- الخادم يرسل POST مع JSON Update.
+- تحقق من Secret Header أو HMAC.
+- يجب أن يستجيب Webhook بسرعة؛ يمكنه تخزين الحدث في Queue ثم إرجاع 2xx.
+- إذا فشل التسليم، أعد المحاولة بمواعيد متدرجة وحد أقصى مضبوط.
+- دعم Dead Letter Queue للأحداث التي استنفدت محاولاتها.
+- عرض Pending Count وآخر خطأ.
+- دعم Test Webhook.
+- يمكن للمطور اختيار Allowed Update Types.
+
+7.3 لا تسمح بالخلط المتزامن غير المنضبط بين Polling وWebhook للبوت نفسه. عند الانتقال من وضع إلى آخر نفذ Migration واضحة، ووضح مصير الأحداث المعلقة.
+
+7.4 ترتيب وتسليم الأحداث
+- أعط كل Update معرفاً فريداً.
+- اضمن Idempotency أو وفر مفتاح Idempotency للمطور.
+- لا تفترض أن كل الأحداث تصل مرة واحدة فقط.
+- وثق أن Webhook قد يعيد الحدث عند عدم تلقي استجابة ناجحة.
+- عند تشغيل أكثر من Worker، استخدم Queue/Lease أو آلية تمنع معالجة نفس الحدث بالتوازي بلا قصد.
+- وفر Event Replay للمطور في بيئة الاختبار فقط أو مع صلاحيات خاصة.
+
+====================================================================
+8) مكتبة Node.js الرسمية — Digital Chat Bot SDK
+====================================================================
+
+اسم الحزمة المقترح:
+@digitalchat/bot-sdk
+
+حزم مساعدة مقترحة عند الحاجة:
+@digitalchat/bot-cli
+@digitalchat/bot-types
+@digitalchat/bot-testing
+@digitalchat/bot-storage-json
+
+يجب ألا تكون أسماء الحزم نهائية قبل فحص توفرها على npm وحجز نطاق المؤسسة.
+
+8.1 فلسفة المكتبة
+- واجهة عالية المستوى سهلة للمبتدئ.
+- API Client منخفض المستوى للمطور المتقدم.
+- Event Handlers وMiddleware.
+- Context موحد لكل Update.
+- دعم Polling وWebhook.
+- دعم Sessions وConversation Flows.
+- Builders للأزرار والرسائل والملفات.
+- Retry وRate Limit handling.
+- Logs وError handling.
+- قابلية التوسع عبر Plugins.
+- لا تربط المكتبة بقاعدة بيانات بعينها.
+- اجعل Core مستقلاً قدر الإمكان عن Node-specific features؛ وضع Helpers الخاصة بـNode في Subpath منفصل.
+
+8.2 التثبيت
+npm install @digitalchat/bot-sdk
+
+8.3 مثال بداية بسيط — JavaScript ESM
+
+import { Bot } from "@digitalchat/bot-sdk";
+
+const bot = new Bot(process.env.DIGITALCHAT_BOT_TOKEN);
+
+bot.command("start", async (ctx) => {
+  await ctx.reply("أهلاً بك! البوت يعمل بنجاح.");
+});
+
+bot.command("help", async (ctx) => {
+  await ctx.reply("اكتب /start للبدء.");
+});
+
+bot.on("message:text", async (ctx) => {
+  await ctx.reply(`وصلتني رسالتك: ${ctx.message.text}`);
+});
+
+await bot.start();
+
+المثال توضيحي. يجب أن تطابق أسماء الاستيراد والوظائف التنفيذ النهائي للحزمة.
+
+8.4 مثال CommonJS
+const { Bot } = require("@digitalchat/bot-sdk");
+
+const bot = new Bot(process.env.DIGITALCHAT_BOT_TOKEN);
+
+bot.command("start", async (ctx) => {
+  await ctx.reply("البوت يعمل.");
+});
+
+bot.start().catch((error) => {
+  console.error("Bot failed to start:", error.message);
+  process.exitCode = 1;
+});
+
+8.5 Methods الأساسية
+- new Bot(token, options)
+- bot.command(name, handler)
+- bot.hears(pattern, handler)
+- bot.on(eventType, handler)
+- bot.callbackQuery(dataOrPattern, handler)
+- bot.inlineQuery(handler)
+- bot.use(middleware)
+- bot.catch(errorHandler)
+- bot.start(options)
+- bot.stop(reason)
+- bot.api.* للوصول منخفض المستوى.
+- bot.getMe()
+- bot.setCommands(commands, options)
+- bot.setWebhook(url, options)
+- bot.deleteWebhook(options)
+- bot.getWebhookInfo()
+
+8.6 Context Methods
+- ctx.reply(text, options)
+- ctx.replyWithPhoto(file, options)
+- ctx.replyWithDocument(file, options)
+- ctx.replyWithVideo(file, options)
+- ctx.replyWithVoice(file, options)
+- ctx.editMessage(text, options)
+- ctx.deleteMessage(options)
+- ctx.answerCallback(text, options)
+- ctx.replyWithKeyboard(keyboard, options)
+- ctx.replyWithInlineKeyboard(keyboard, options)
+- ctx.sendChatAction(action)
+- ctx.getUser()
+- ctx.getChat()
+
+8.7 Middleware
+يدعم:
+- bot.use(async (ctx, next) => { ...; await next(); })
+- ترتيب التسجيل مهم وموثق.
+- أخطاء Middleware تنتقل إلى Error Handler.
+- توفير Middleware للمصادقة والتفويض والقياس وRate Limit وLogging وLocalization وSessions.
+- Middleware قادر على إيقاف السلسلة دون استدعاء next عند الرفض.
+- يجب الحماية من Middleware ينسى انتظار next أو ينفذه أكثر من مرة.
+
+8.8 Sessions & Storage
+- ctx.session للمحادثة أو المستخدم أو المجموعة.
+- Session Key Strategy قابلة للضبط.
+- Memory Storage للتجارب فقط.
+- JSON Storage Adapter للتطوير والاستضافة المحلية الخفيفة.
+- Adapter interface يسمح لاحقاً بـSQLite أو Redis أو PostgreSQL دون تغيير كود البوت.
+- JSON Storage يجب أن يدعم كتابة ذرية، قفلاً للملف، معالجة تلف البيانات، Backup، وحدود حجم واضحة.
+- لا تخزن جلسة ضخمة أو ملفات ثنائية في JSON؛ استخدم Media Storage منفصلاً.
+
+8.9 Conversations / Wizard
+- إنشاء محادثة متعددة الخطوات.
+- سؤال ثم انتظار إجابة.
+- مهلة زمنية.
+- /cancel لإلغاء المحادثة.
+- استكمال المحادثة بعد إعادة تشغيل البوت عبر Storage Adapter.
+- دعم أكثر من محادثة/Topic للمستخدم عندما تكون ميزة Topics متاحة.
+- منع تنفيذ محادثتين متعارضتين في السياق نفسه دون سياسة واضحة.
+
+8.10 Keyboard Builders
+- Keyboard.row(...)
+- Keyboard.button(text, payload/options)
+- InlineKeyboard.row(...)
+- InlineKeyboard.callback(text, data)
+- InlineKeyboard.url(text, url)
+- InlineKeyboard.webApp(text, url)
+- InlineKeyboard.copyText(text, copyText)
+- InlineKeyboard.switchInline(text, query)
+- ForceReply()
+- RemoveKeyboard()
+- Builder validation قبل إرسال Payload إلى API.
+
+8.11 File Handling
+- قبول Buffer وReadable Stream وFile ID وURL مسموح.
+- تحديد MIME Type والتحقق من حجم الملف.
+- رفع الملفات على شكل Multipart عند الحاجة.
+- تنزيل ملف مع حماية SSRF عند استخدام URL.
+- دعم Streaming للملفات الكبيرة بدلاً من تحميلها كاملة في الذاكرة.
+- إظهار Progress callbacks في العمليات الطويلة.
+
+8.12 Error Handling
+- ApiError: خطأ من API مع status/code وrequest_id.
+- NetworkError: فشل اتصال.
+- RateLimitError: تجاوز الحد مع retry_after إن توفر.
+- ValidationError: بيانات مدخلة غير صحيحة.
+- WebhookError: فشل التحقق أو الاستجابة.
+- TokenError: توكن غير صالح أو ملغى.
+- استخدام Error Codes ثابتة موثقة.
+- لا تسجل التوكن أو أسرار Webhook.
+- لا تبتلع Exceptions بصمت.
+
+8.13 API Client
+- جميع طرق HTTP موحدة في Client.
+- Timeout افتراضي قابل للتعديل.
+- AbortSignal لإلغاء الطلب.
+- Retry آمن للطلبات القابلة لإعادة المحاولة فقط.
+- لا تعِد إرسال عملية مالية أو عملية غير Idempotent تلقائياً دون Idempotency Key.
+- User-Agent واضح يتضمن SDK version.
+- قابلية استخدام Fetch القياسي أو Transport قابل للاستبدال.
+
+8.14 Plugins
+- bot.use(plugin) أو bot.plugin(plugin).
+- Plugin interface موثق.
+- أمثلة Plugins: session, conversations, menus, i18n, auto-retry, rate-limit, media-group, router, analytics, payments (إن وجدت).
+- تحديد اسم وإصدار وتبعيات وصلاحيات كل Plugin.
+- لا تسمح للإضافة بالوصول إلى أسرار أو ملفات النظام دون صلاحية صريحة.
+- سجل توافق الإصدارات وتعارض الإضافات.
+
+8.15 TypeScript Support
+- المكتبة مكتوبة JavaScript مع تعريفات Types اختيارية.
+- Update Types تكون Discriminated Unions.
+- توثيق كل Parameters والنتائج.
+- منع استخدام any بشكل واسع في تعريفات API.
+- لا تجعل TypeScript شرطاً لتشغيل SDK.
+
+====================================================================
+9) CLI — أدوات المطور
+====================================================================
+
+اسم أمر مقترح: dc-bot
+
+الأوامر:
+
+dc-bot init
+إنشاء مشروع بوت جديد من Template.
+
+ dc-bot login
+تسجيل الدخول إلى حساب المطور دون تخزين كلمة المرور في نص واضح.
+
+ dc-bot link
+ربط المشروع ببوت أنشئ مسبقاً.
+
+ dc-bot dev
+تشغيل البوت محلياً في وضع التطوير مع إعادة تشغيل آمنة عند تغير الملفات.
+
+ dc-bot start
+تشغيل البوت في بيئة مخصصة.
+
+ dc-bot stop
+إيقاف البوت.
+
+ dc-bot status
+عرض الحالة والاتصال ونسخة SDK.
+
+ dc-bot logs
+متابعة السجلات.
+
+ dc-bot webhook test
+اختبار Webhook.
+
+ dc-bot webhook set <url>
+تسجيل Webhook.
+
+ dc-bot webhook delete
+حذف Webhook.
+
+ dc-bot commands sync
+مزامنة الأوامر من ملف المشروع إلى المنصة.
+
+ dc-bot doctor
+فحص Node.js والـSDK والتوكن والاتصال والإعدادات وملفات المشروع.
+
+ dc-bot deploy
+إنشاء حزمة نشر أو نشر إلى خدمة استضافة رسمية إن كانت متاحة.
+
+ dc-bot token rotate
+فتح إجراء تدوير التوكن مع تحقق إضافي، وعدم طباعة القيمة في السجل.
+
+ملفات مشروع نموذجية:
+my-bot/
+  src/
+    index.js
+    commands/
+    handlers/
+    middleware/
+    plugins/
+  data/
+  tests/
+  .env.example
+  .gitignore
+  bot.config.json
+  package.json
+  README.md
+
+لا تنشئ .env فعلياً بقيم سرية داخل القالب. أضف .env إلى .gitignore دائماً.
+
+====================================================================
+10) Developer Bot Templates / أمثلة جاهزة
+====================================================================
+
+أنشئ معرض قوالب:
+1. Hello World Bot.
+2. Echo Bot.
+3. FAQ / Help Bot.
+4. Customer Support Bot مع تحويل لموظف.
+5. Group Moderation Bot.
+6. Welcome / Anti-Spam Bot.
+7. Poll & Quiz Bot.
+8. Store / Order Bot.
+9. AI Assistant Bot مع Streaming.
+10. Notification Bot.
+11. Channel Publishing Bot.
+12. Scheduler / Reminder Bot.
+13. File Conversion Bot.
+14. Inline Search Bot.
+15. Mini App Bot.
+16. Multi-language Bot.
+17. Multi-bot Agent Workflow.
+
+كل قالب يحتوي على:
+- وصف لما يفعله.
+- صلاحيات مطلوبة.
+- ملفات المشروع.
+- تعليمات التشغيل.
+- متغيرات البيئة.
+- مثال تفاعل للمستخدم.
+- اختبارات أساسية.
+- تحذيرات الخصوصية.
+- رابط إلى صفحات SDK ذات العلاقة.
+
+====================================================================
+11) المجموعات والقنوات والمجتمعات
+====================================================================
+
+11.1 Group Bot Support
+- إضافة البوت إلى مجموعة عبر اختيار المجموعة أو رابط دعوة.
+- منع الإضافة إذا كان إعداد allow_groups مغلقاً.
+- عرض صلاحيات البوت قبل الإضافة.
+- ترقية البوت إلى مشرف فقط عبر إجراء واضح من مشرف بشري.
+- استقبال رسائل المنشن والأوامر والردود افتراضياً.
+- خيار استقبال كل الرسائل بعد شرح أثر الخصوصية وطلب موافقة مناسبة.
+- استقبال أحداث انضمام وخروج الأعضاء.
+- أدوات مكافحة السبام والروابط الضارة.
+- تقييد مستخدم أو كتمه أو حظره فقط إذا منح البوت الصلاحية المطلوبة.
+- حذف رسالة وفق الصلاحيات.
+- تثبيت رسالة وفق الصلاحيات.
+- إدارة طلبات الانضمام إذا كانت المنصة تدعمها.
+- تسجيل كل إجراء إداري في سجل المجموعة.
+
+11.2 Channel Bot Support
+- إضافة البوت كمسؤول قناة عبر موافقة مالك القناة.
+- نشر رسالة أو منشور.
+- تعديل منشور أو حذفه حسب صلاحياته.
+- إرفاق Media وButtons وPolls.
+- جدولة منشورات.
+- معاينة قبل النشر.
+- استقبال تحديثات المنشورات إن سمحت إعدادات القناة.
+- إدارة الرسائل المباشرة الخاصة بالقناة إذا كانت الميزة متاحة.
+
+11.3 Communities
+- إدارة عدة مجموعات وقنوات تحت مجتمع.
+- نشر إعلان مشترك.
+- أدوات Onboarding للأعضاء.
+- إدارة قواعد مجتمع.
+- تصعيد البلاغات للمشرفين.
+- لا يمنح البوت تلقائياً صلاحيات في كل مجموعات المجتمع؛ يجب تفويض كل نطاق.
+
+11.4 Privacy Mode
+الافتراضي الأقل وصولاً:
+- رسائل مباشرة إلى البوت.
+- رسائل تتضمن Mention للبوت.
+- أوامر موجهة للبوت.
+- رد مباشر على رسالة البوت.
+- أحداث الخدمة التي يحتاجها البوت.
+
+لا تتلقى البوتات كل رسائل المجموعة بصمت. عند طلب الوصول الكامل يجب أن يظهر للمستخدمين والمشرفين سبب واضح ونطاق البيانات ومدة الاحتفاظ.
+
+====================================================================
+12) ميزات متقدمة اختيارية
+====================================================================
+
+هذه الميزات ضمن التصميم المستقبلي، ولا يجوز إظهارها كأنها مكتملة قبل تنفيذ API والواجهات والأمان والاختبارات الخاصة بها.
+
+12.1 Inline Mode
+- المستخدم يبدأ الكتابة باسم البوت داخل أي محادثة.
+- البوت يستقبل Query.
+- يعيد Results: نص أو صورة أو ملف أو مقال أو بطاقة.
+- المستخدم يختار نتيجة لإرسالها للمحادثة.
+- Cache Results بمدة صلاحية.
+- حماية من الاستعلامات المكلفة والسبام.
+
+12.2 Mini Apps
+- واجهات HTML/CSS/JavaScript تفتح داخل تطبيق Digital Chat.
+- تمرير Init Data موقعة من المنصة.
+- التحقق من التوقيع والوقت على الخادم؛ لا تثق ببيانات العميل وحدها.
+- Theme parameters متوافقة مع الثيم الفاتح والداكن.
+- دعم Full Screen وBack Button وClose وDialogs وQR Scanner عند توفر أذونات الجهاز.
+- مشاركة بيانات مع البوت عبر API موثقة.
+- طلب الموقع أو الكاميرا أو الملفات بموافقة مباشرة من المستخدم.
+- تحديد Domains المسموحة وCSP.
+- لا تسمح للتطبيق المصغر بقراءة رسائل المحادثات الأخرى.
+
+12.3 Payments
+- دعم مزود دفع خارجي أو نظام دفع داخلي عند اكتمال المتطلبات القانونية.
+- Invoice وOrder ID وCurrency وAmount وLine Items.
+- تأكيد الدفع من Webhook موثوق للمزود، لا من واجهة المستخدم.
+- منع تكرار تنفيذ الطلب عبر Idempotency.
+- سجل Refund وChargeback.
+- لا تخزن بيانات البطاقات الحساسة.
+- إظهار شروط الاسترداد والضرائب والعملة.
+
+12.4 AI / Streaming
+- بدء Draft أو مؤشر Thinking.
+- تحديث الرسالة الجزئية على دفعات.
+- زر Stop لإلغاء المهمة.
+- حفظ الرد النهائي فقط أو حفظ النسخة النهائية بعد اختيار المنتج.
+- إظهار حالة المهمة دون كشف التفكير الداخلي للنموذج.
+- دعم أكثر من Agent عبر صلاحيات محددة وسقف لعدد الاستدعاءات.
+- منع حلقات البوتات غير المنتهية: Max Depth وMax Hops وTimeout وDeduplication.
+
+12.5 Bot-to-Bot Communication
+- السماح بتفاعل بوت مع بوت آخر فقط عند تفعيل ذلك من مالكي البوتات أو مدير المجموعة.
+- تعريف هوية البوت المرسل والمستقبل.
+- تسجيل سلسلة الرسائل.
+- منع الحلقات.
+- وضع حدود زمنية وعددية.
+- دعم Human Approval للعمليات الحساسة.
+
+12.6 Guest Bots
+- إمكانية استدعاء بوت خبير داخل محادثة لفعل واحد أو مهمة واحدة دون منحه سجل المحادثة.
+- لا يحصل Guest Bot على تاريخ المحادثة أو قائمة الأعضاء إلا بموافقة صريحة وصلاحية خاصة.
+- تنتهي صلاحية الوصول بعد اكتمال المهمة.
+
+12.7 Games / Stickers / Rich Messages
+- ألعاب تفاعلية داخل المحادثة.
+- بطاقات غنية وجداول وقوائم وعناصر تفاعلية.
+- ملصقات مخصصة إذا كان نظام الملصقات يدعمها.
+- يجب توفير حدود واضحة للحجم والموارد.
+
+====================================================================
+13) Bot Store / دليل البوتات
+====================================================================
+
+- صفحة Explore Bots.
+- تصنيفات: AI، أدوات، تعليم، إنتاجية، متاجر، دعم، مجتمع، ألعاب، أخبار، وغيرها.
+- بحث بالاسم والوصف والتصنيف واللغة.
+- صفحة تفاصيل لكل بوت.
+- زر Start / Open.
+- تقييم ومراجعة بعد استخدام حقيقي.
+- عدد مستخدمين تقريبي أو فئة استخدام، دون تضليل.
+- علامة موثق عند اكتمال مراجعة المالك.
+- تاريخ آخر تحديث.
+- رابط سياسة الخصوصية وشروط البوت.
+- زر Report.
+- إمكانية إخفاء بوت أو حظره من المستخدم.
+- عملية مراجعة آلية وبشرية للبوتات العامة.
+- منع التقييمات المزيفة والتلاعب.
+- لا تنشر بوتاً تلقائياً في الدليل دون موافقة صاحبه.
+
+====================================================================
+14) Owner Admin — لوحة مالك Digital Chat
+====================================================================
+
+الشاشات المطلوبة:
+
+14.1 Dashboard
+- إجمالي عدد البوتات.
+- البوتات النشطة والمتوقفة والمعلقة.
+- المطورون والمشاريع.
+- عدد الرسائل والأحداث.
+- أخطاء API وWebhook.
+- محاولات إساءة الاستخدام.
+- استهلاك التخزين والملفات والـQueue.
+
+14.2 Bot Management
+- البحث عن أي Bot ID أو Username.
+- عرض مالك البوت وحالته وتاريخ إنشائه.
+- إيقاف أو استئناف البوت.
+- تعليق توكن أو تدويره وفق سياسة صلاحيات الإدارة.
+- طلب مراجعة أمان.
+- مشاهدة Audit Trail.
+- لا يستطيع موظف الدعم قراءة محتوى خاص إلا بتفويض مسجل وضرورة واضحة.
+
+14.3 Developer Management
+- حالة حساب المطور.
+- المشاريع والتوكنات النشطة.
+- حدود الاستخدام.
+- تحذير أو تقييد أو تعليق الحساب.
+- إدارة البلاغات.
+
+14.4 API & Runtime Monitor
+- Latency.
+- Error Rate.
+- Requests/minute.
+- Queue Depth.
+- Webhook Retry Count.
+- Polling Connections.
+- Worker Health.
+- JSON DB Health.
+- Disk Space.
+- Memory Usage.
+
+14.5 Abuse & Safety
+- كشف الإرسال الجماعي المزعج.
+- كشف محاولات جمع البيانات.
+- كشف الروابط الخبيثة.
+- معدلات إنشاء بوتات غير طبيعية.
+- بلاغات المستخدمين.
+- حظر آلي مؤقت مع إمكانية الاستئناف.
+- سجل سبب كل إجراء إداري.
+
+====================================================================
+15) Architecture — البنية التقنية المقترحة
+====================================================================
+
+التقنيات الأساسية:
+- Android: Kotlin Native، وليس React Native أو Expo.
+- Backend: Node.js JavaScript.
+- API: REST/JSON في الإصدار الأول، مع WebSocket للأحداث الحية عند الحاجة.
+- Storage: JSON database adapter كبداية متوافقة مع Termux، مع فصل طبقة Repository عن ملفات التخزين.
+- Media: مجلد ملفات منفصل أو Object Storage Adapter عند توفره.
+- Queue: In-memory للـDevelopment فقط؛ Queue مستمرة Durable في الإنتاج.
+- SDK: JavaScript ESM + CommonJS.
+- Documentation: OpenAPI للـREST + أمثلة SDK.
+
+15.1 فصل الخدمات/الوحدات داخل Backend
+- auth/: تسجيل الدخول والتحقق والجلسات.
+- bots/: إنشاء البوتات وملفاتها وإعداداتها.
+- tokens/: إصدار وتدوير وإبطال وتحقق التوكن.
+- developer/: المشاريع والفرق والمفاتيح.
+- api/: REST routes وvalidation.
+- updates/: بناء Updates وتسليمها.
+- polling/: Long Polling manager.
+- webhooks/: التسجيل والتوقيع والتسليم وإعادة المحاولة.
+- messages/: إرسال وتعديل وحذف الرسائل.
+- media/: رفع وتنزيل والتحقق من الملفات.
+- commands/: تعريف الأوامر ونطاقاتها.
+- keyboards/: التحقق من بنية الأزرار.
+- permissions/: RBAC وScopes.
+- groups/: المجموعات وصلاحيات البوت.
+- channels/: القنوات والنشر.
+- analytics/: الإحصاءات.
+- moderation/: مكافحة الإساءة.
+- storage/: Adapters وJSON repositories.
+- queue/: Durable event queue.
+- logs/: Structured logging وredaction.
+- admin/: أدوات مالك المنصة.
+
+15.2 Monorepo structure
+
+DigitalChat/
+  android/
+    app/
+      src/main/java/.../bots/
+      src/main/java/.../developer/
+  server/
+    src/
+      api/
+      auth/
+      bots/
+      tokens/
+      developer/
+      updates/
+      polling/
+      webhooks/
+      messages/
+      media/
+      commands/
+      keyboards/
+      permissions/
+      groups/
+      channels/
+      analytics/
+      moderation/
+      storage/
+      queue/
+      admin/
+    data/
+      bots/
+      developers/
+      tokens/
+      updates/
+      webhooks/
+      audit/
+  packages/
+    bot-sdk/
+    bot-cli/
+    bot-testing/
+    bot-types/
+    bot-storage-json/
+  docs/
+    bot-platform/
+    api/
+    sdk/
+    examples/
+  examples/
+    hello-bot/
+    echo-bot/
+    support-bot/
+    moderation-bot/
+  scripts/
+  README.md
+
+15.3 JSON storage
+- لا تحفظ كل البيانات في ملف واحد ضخم.
+- استخدم ملفات أو Segments حسب Bot ID أو نوع البيانات.
+- اكتب إلى ملف مؤقت ثم Rename ذرياً عند الإمكان.
+- نفذ قفل كتابة لكل سجل أو ملف.
+- أضف Schema Version وMigration scripts.
+- تحقق من JSON عند القراءة والكتابة.
+- أضف Backup دوري واستعادة.
+- لا تكتب التوكنات أو كلمات المرور كنص واضح.
+- افصل Media Binary عن JSON.
+- استخدم Pagination وIndexes بسيطة أو Cache للقراءات الشائعة.
+- وضح حدود النموذج JSON بصدق. إذا ارتفع الحمل، وفر Migration Adapter إلى قاعدة بيانات أقوى دون تغيير API أو SDK.
+
+15.4 Runtime Isolation
+- لا تشغّل كود مطور خارجي داخل Express/Node API Process.
+- الوضع الأساسي الموصى به: المطور يشغل البوت في جهازه/Termux/خادمه الخاص، ويتصل بـDigital Chat عبر SDK.
+- الوضع المستضاف اختيارياً: كل بوت يعمل في Process أو Worker منفصل ضمن حدود موارد وصلاحيات وشبكات وملفات مستقلة، وبآلية إيقاف تلقائي ومراقبة.
+- Worker Threads وحدها ليست Sandbox أمنياً لكود عدائي.
+- لا تعتمد على Node Permission Model وحده كحاجز ضد كود خبيث.
+- لا تسمح بالوصول إلى ملفات المنصة أو Environment Variables الخاصة ببوتات أخرى.
+- لا تضع Docker كمتطلب أساسي للمطور المحلي، لكن يمكن توفير عزل أقوى عبر بيئة تشغيل خارجية عند الاستضافة متعددة المستخدمين.
+
+====================================================================
+16) REST API — عقد أولي مقترح
+====================================================================
+
+كل المسارات تحت /api/v1. جميع الطلبات JSON ما لم تكن رفع ملفات.
+التوثيق النهائي يجب أن يكون OpenAPI، مع Schemas واختبارات عقد.
+
+16.1 Bot Management
+POST   /api/v1/bots
+GET    /api/v1/bots
+GET    /api/v1/bots/{bot_id}
+PATCH  /api/v1/bots/{bot_id}
+DELETE /api/v1/bots/{bot_id}
+POST   /api/v1/bots/{bot_id}/pause
+POST   /api/v1/bots/{bot_id}/resume
+POST   /api/v1/bots/{bot_id}/transfer
+
+16.2 Tokens
+POST   /api/v1/bots/{bot_id}/tokens
+GET    /api/v1/bots/{bot_id}/tokens
+POST   /api/v1/bots/{bot_id}/tokens/{token_id}/rotate
+DELETE /api/v1/bots/{bot_id}/tokens/{token_id}
+
+لا تعرض قيمة التوكن المخزنة عند GET. القيمة الكاملة تظهر فقط فور إصدارها.
+
+16.3 Bot API
+GET    /api/v1/bot/me
+POST   /api/v1/bot/messages
+POST   /api/v1/bot/messages/{message_id}/edit
+DELETE /api/v1/bot/messages/{message_id}
+POST   /api/v1/bot/media
+GET    /api/v1/bot/files/{file_id}
+POST   /api/v1/bot/actions
+GET    /api/v1/bot/chats/{chat_id}
+GET    /api/v1/bot/chats/{chat_id}/members
+POST   /api/v1/bot/chats/{chat_id}/messages
+
+16.4 Updates
+GET    /api/v1/bot/updates?offset=...&timeout=...&limit=...
+POST   /api/v1/bots/{bot_id}/updates/ack
+GET    /api/v1/bots/{bot_id}/updates/types
+
+16.5 Webhooks
+PUT    /api/v1/bots/{bot_id}/webhook
+GET    /api/v1/bots/{bot_id}/webhook
+DELETE /api/v1/bots/{bot_id}/webhook
+POST   /api/v1/bots/{bot_id}/webhook/test
+GET    /api/v1/bots/{bot_id}/webhook/deliveries
+POST   /api/v1/bots/{bot_id}/webhook/deliveries/{delivery_id}/retry
+
+16.6 Commands
+GET    /api/v1/bots/{bot_id}/commands
+PUT    /api/v1/bots/{bot_id}/commands
+DELETE /api/v1/bots/{bot_id}/commands/{command_id}
+
+16.7 Developer Projects
+POST   /api/v1/developer/projects
+GET    /api/v1/developer/projects
+GET    /api/v1/developer/projects/{project_id}
+PATCH  /api/v1/developer/projects/{project_id}
+POST   /api/v1/developer/projects/{project_id}/members
+DELETE /api/v1/developer/projects/{project_id}/members/{user_id}
+
+16.8 Analytics and Logs
+GET    /api/v1/bots/{bot_id}/analytics
+GET    /api/v1/bots/{bot_id}/logs
+GET    /api/v1/bots/{bot_id}/audit
+
+16.9 API Authentication
+- استخدم Authorization: Bearer <BOT_TOKEN> للعمليات باسم البوت.
+- استخدم Developer API Key منفصل لعمليات إدارة المشروع.
+- لا تضع Token داخل URL path لتقليل احتمالات ظهوره في Logs/Proxies.
+- استخدم HTTPS.
+- أضف X-Request-Id.
+- استخدم Idempotency-Key للعمليات التي قد تتكرر.
+- ارفض Scope غير المصرح به حتى لو وصل الطلب إلى Endpoint صحيح.
+
+====================================================================
+17) Rate Limits / Quotas / Fair Use
+====================================================================
+
+- Rate Limit مستقل لكل Bot ID ولكل Token ولكل نوع Endpoint.
+- حدود إرسال الرسائل تختلف عن حدود رفع الملفات وإدارة الأعضاء.
+- Burst Limit مع Sustained Limit.
+- إرجاع HTTP 429 مع retry_after.
+- SDK يدعم الانتظار وإعادة المحاولة تلقائياً عند الأخطاء القابلة لذلك.
+- لا تخترع حدوداً نهائية قبل قياس قدرة الخادم؛ اجعلها Configurable.
+- حدود أعلى للمشاريع الموثقة أو الخطط المدفوعة فقط مع عدالة واضحة.
+- منع الإرسال العشوائي لمستخدم لم يبدأ محادثة أو لم يمنح إذناً مناسباً.
+- منع التكرار المفرط والـSpam.
+- Quota للتخزين والملفات والـWebhook events.
+- لوحة توضح الاستهلاك الفعلي والحد المتبقي.
+
+====================================================================
+18) UX/UI — خريطة الشاشات التفصيلية
+====================================================================
+
+18.1 من شاشة التطبيق الرئيسية
+- عنصر Bots أو Developer Tools ضمن القائمة الرئيسية أو Settings حسب تصميم التطبيق.
+- صفحة Explore Bots للمستخدمين.
+- صفحة My Bots للمطور والمالك.
+- زر Create Bot إذا كان المستخدم مؤهلاً.
+- Bot Manager chat.
+
+18.2 شاشة My Bots
+- Search Bar.
+- Filter Chips: All / Running / Stopped / Errors / Draft.
+- Bot Cards فيها Avatar وName وUsername وStatus وLast Active.
+- زر More لكل بطاقة.
+- زر Floating Action Button: Create Bot.
+- Empty State يشرح طريقة إنشاء أول بوت.
+
+18.3 شاشة Create Bot
+- Stepper واضح.
+- Name field.
+- Username field مع Availability checker.
+- Description.
+- Category.
+- Profile image picker.
+- Group access toggle.
+- Privacy mode selection مع شرح مختصر.
+- Review screen.
+- Success screen مع token reveal مرة واحدة.
+
+18.4 شاشة Token Management
+- أسماء التوكنات وبيئتها وتاريخ الإصدار وآخر استخدام.
+- لا تعرض التوكن كاملاً بعد إغلاق نافذة الإصدار.
+- Rotate / Revoke.
+- تحذير قبل الإبطال.
+- تأكيد عبر كلمة مرور/Passkey عند الإمكان.
+
+18.5 شاشة Bot Settings
+- قائمة Tabs أو أقسام.
+- Save Changes.
+- Dirty state warning عند مغادرة صفحة بتعديلات غير محفوظة.
+- رسائل خطأ بجانب الحقول.
+
+18.6 شاشة Commands Manager
+- قائمة أوامر.
+- Add Command.
+- Edit/Delete.
+- Description.
+- Language.
+- Scope.
+- Reorder.
+- Preview command menu.
+- زر Sync to Bot.
+
+18.7 شاشة Webhook
+- URL input.
+- Secret management.
+- Allowed Events multi-select.
+- Test button.
+- Enable/Disable toggle.
+- Delivery history.
+- Last error.
+
+18.8 شاشة Logs
+- Filters.
+- Search.
+- Time range.
+- Severity.
+- Request ID.
+- Copy error details بعد إزالة الأسرار.
+
+18.9 شاشة Analytics
+- Line chart للرسائل والأحداث.
+- Active users.
+- New users.
+- Delivery success rate.
+- Average response time.
+- Command usage.
+- Export CSV.
+
+18.10 شاشة Documentation
+- Getting Started.
+- Installation.
+- First Bot.
+- API Reference.
+- SDK Reference.
+- Commands.
+- Keyboards.
+- Updates.
+- Polling.
+- Webhooks.
+- Sessions.
+- Plugins.
+- Security.
+- Deploy on Termux.
+- Troubleshooting.
+
+18.11 التصميم المرئي
+- حافظ على Design System موحد مع Digital Chat.
+- تصميم حديث، نظيف، عملي، قابل للوصول.
+- دعم Light/Dark/System.
+- ألوان الحالة ثابتة: Running، Paused، Error، Pending، Draft.
+- لا تعتمد على اللون وحده لتوضيح الحالة؛ أضف نصاً وأيقونة.
+- واجهة عربية RTL كاملة، مع قلب ترتيب الأيقونات والعناصر عند الحاجة.
+- أسماء الحزم والكود وToken والـAPI تعرض LTR داخل واجهة RTL.
+- دعم تكبير الخط وقارئات الشاشة.
+- استخدم Bottom Sheets للقوائم القصيرة وFull Screen Dialogs للتدفقات الحساسة.
+- لا تعرض توكنات كاملة في Cards أو Notifications.
+
+====================================================================
+19) حالات الخطأ والتحميل والفراغ
+====================================================================
+
+يجب تنفيذ كل الحالات التالية:
+- لا يوجد بوتات بعد.
+- لا يوجد اتصال بالخادم.
+- التوكن غير صالح.
+- التوكن ملغى.
+- Username مستخدم.
+- الاسم غير صالح.
+- صلاحية مفقودة.
+- البوت متوقف مؤقتاً.
+- البوت لا يرد.
+- Polling يعمل بالفعل في عملية أخرى.
+- Webhook غير صالح.
+- شهادة HTTPS غير صالحة.
+- Webhook timeout.
+- Queue ممتلئة أو متأخرة.
+- Rate limit.
+- الملف أكبر من الحد.
+- نوع الملف غير مدعوم.
+- API server error.
+- فشل حفظ الإعدادات.
+- فشل تدوير التوكن.
+- فشل نقل الملكية.
+- SDK version غير متوافقة.
+
+كل حالة يجب أن تتضمن:
+1. وصفاً مختصراً مفهوماً.
+2. سبباً قابلاً للتحديد عندما يكون معروفاً.
+3. خطوة إصلاح عملية.
+4. Retry عندما يكون آمناً.
+5. Request ID لدعم المطور.
+
+====================================================================
+20) الاختبارات ومعايير القبول
+====================================================================
+
+20.1 Bot Creation
+- يستطيع مستخدم مسجل إنشاء بوت.
+- لا يمكن تكرار Username.
+- يحصل البوت على ID ثابت.
+- يصدر توكن صالح.
+- يظهر التوكن مرة واحدة فقط.
+- يستطيع المالك تدويره وإبطال القديم.
+- يستطيع المالك تعديل الصورة والوصف والأوامر.
+
+20.2 SDK
+- يثبت عبر npm.
+- مثال Hello World يعمل على Node.js.
+- يعمل Polling دون تكرار مستمر لنفس Update.
+- يتعامل مع توقف الشبكة ويعيد الاتصال.
+- ينفذ graceful shutdown.
+- يرسل النصوص والوسائط المدعومة.
+- الأوامر وMiddleware وCallbacks تعمل.
+- Webhook يستقبل الأحداث ويتحقق من Secret.
+- الأخطاء معروفة النوع ومفهومة.
+
+20.3 Message Delivery
+- إرسال رسالة نصية.
+- إرسال صورة وملف وصوت وفيديو.
+- تعديل الرسائل التي يسمح النظام بتعديلها.
+- حذف الرسائل وفق الصلاحيات.
+- التعامل مع فشل الإرسال وإعادة المحاولة.
+- لا يحدث إرسال مزدوج عند إعادة الطلب بمفتاح Idempotency نفسه.
+
+20.4 Permissions & Privacy
+- لا يتلقى البوت كل رسائل المجموعات افتراضياً.
+- لا ينفذ إجراء إدارة دون Scope.
+- لا يستطيع Developer قراءة أسرار المالك دون صلاحية.
+- لا يستطيع بوت الوصول إلى بيانات بوت آخر.
+- إلغاء صلاحية عضو الفريق يمنع طلباته فوراً.
+
+20.5 Runtime Reliability
+- توقف بوت واحد لا يوقف Server.
+- تراكم Updates لا يؤدي إلى فقد صامت.
+- يعاد تسليم Webhook وفق سياسة معروفة.
+- Deduplication يمنع المعالجة المكررة.
+- Logs لا تحتوي Tokens.
+- Backup واستعادة JSON DB يعملان.
+
+20.6 UI
+- كل زر يعمل.
+- كل Dialog يمكن إغلاقه.
+- Loading وError وEmpty states ظاهرة.
+- RTL/LTR يعملان.
+- Light/Dark يعملان.
+- لا توجد أزرار وهمية أو بيانات ثابتة توهم بوجود Backend.
+
+20.7 Documentation
+- كل Endpoint موثق.
+- كل Event موثق.
+- كل SDK method موثقة.
+- أمثلة JavaScript قابلة للتشغيل.
+- خطوات Termux مجربة.
+- أمثلة مفاتيح البيئة لا تحتوي أسرار حقيقية.
+
+====================================================================
+21) مراحل التنفيذ المقترحة
+====================================================================
+
+المرحلة 1 — الأساس القابل للاستخدام
+- Bot Manager.
+- إنشاء وإدارة البوت.
+- Username وProfile.
+- Token issuance/rotation/revocation.
+- Bot API للنصوص.
+- Updates وPolling.
+- SDK JavaScript أساسي.
+- مثال Hello/Echo.
+- My Bots وBot Settings.
+
+المرحلة 2 — ميزات التفاعل
+- Commands.
+- Reply Keyboard وInline Keyboard.
+- Callback Queries.
+- Media Upload/Send.
+- Sessions.
+- Middleware.
+- Error Handling.
+- Webhooks.
+- Logs.
+
+المرحلة 3 — أدوات المطور
+- Developer Portal.
+- CLI.
+- API Explorer.
+- Team Roles.
+- Test Environment.
+- Analytics.
+- Templates.
+- Documentation website/page.
+
+المرحلة 4 — تكامل المحادثات
+- Group bots.
+- Channel bots.
+- Admin permissions.
+- Privacy mode.
+- Inline mode.
+- Deep links.
+- Bot Store.
+
+المرحلة 5 — ميزات متقدمة
+- Mini Apps.
+- Streaming drafts.
+- Rich messages.
+- Bot-to-Bot workflows.
+- Guest bots.
+- Payments.
+- Monetization.
+- Scheduling and automation.
+
+لا تنتقل إلى مرحلة لاحقة قبل نجاح اختبارات المرحلة السابقة. لا تعرض المزايا غير المكتملة للمستخدم على أنها جاهزة.
+
+====================================================================
+22) متطلبات خاصة بالتوافق مع Termux
+====================================================================
+
+- يجب أن يعمل Node.js Backend الأساسي دون Docker.
+- يجب أن تعمل مكتبة @digitalchat/bot-sdk على Node.js حديث مثبت في Termux.
+- لا تعتمد على Native Addons إجبارية يصعب بناؤها على Android.
+- استخدم مكتبات JavaScript خالصة قدر الإمكان.
+- لا تفترض وجود systemd؛ وفر تشغيل مباشر وتعليمات باستخدام جلسة Termux أو Process Manager متوافق.
+- لا تفترض أن الهاتف سيظل متصلاً بالشبكة دائماً؛ احفظ Cursor وUpdates بأمان.
+- Polling هو خيار التطوير المحلي الأسهل.
+- Webhook على Termux يحتاج نطاقاً عاماً وHTTPS أو Tunnel موثوقاً؛ وضح ذلك للمطور ولا تزعم أن localhost قابل للاستقبال من الإنترنت.
+- استخدم مسارات ملفات متوافقة مع Android/Termux.
+- أضف أمر doctor لفحص الصلاحيات والمساحة والاتصال وإصدار Node.js.
+- تجنب اعتماد التشغيل على حزم تتطلب Docker أو خدمات قواعد بيانات خارجية.
+
+مثال تشغيل محلي متوقع:
+mkdir my-digital-bot
+cd my-digital-bot
+npm init -y
+npm install @digitalchat/bot-sdk
+
+أنشئ ملف bot.js وضع Token في متغير بيئة، ثم:
+node bot.js
+
+لا تضع التوكن الحقيقي في README أو ملفات Git.
+
+====================================================================
+23) سياسة الاستخدام والمراجعة
+====================================================================
+
+- منع الرسائل المزعجة والتحايل على حدود الإرسال.
+- منع انتحال الهوية والاحتيال والتصيد.
+- منع سرقة بيانات المستخدمين أو محاولة استخراج الرسائل الخاصة.
+- منع أي بوت من تجاوز صلاحيات المجموعة أو القناة.
+- توفير Report Bot وBlock Bot.
+- سياسات واضحة للبيانات والاحتفاظ بها.
+- خيار حذف بيانات المستخدم من البوت عندما تسمح المتطلبات القانونية.
+- تسجيل الموافقات عند طلب جهات اتصال أو موقع أو صلاحية حساسة.
+- مراجعة البوتات العامة قبل إدراجها في متجر البوتات.
+- مسار اعتراض على إجراءات التعليق والحظر.
+
+====================================================================
+24) المقارنة المرجعية وطريقة الاستفادة من Telegram
+====================================================================
+
+استفد من أنماط التصميم والسلوك التالية دون نسخ العلامة التجارية أو افتراض نفس حدود وواجهات Telegram:
+- BotFather: إنشاء البوتات وإدارتها من خلال محادثة وأوامر وقوائم.
+- Bot API: API HTTP موحد لإرسال الرسائل واستقبال التحديثات.
+- Long Polling وWebhook كطريقتين منفصلتين لاستقبال الأحداث.
+- Commands مع أوصاف ونطاقات ولغات.
+- Reply Keyboards وInline Keyboards وCallback Queries.
+- Deep Links لبدء محادثة ببيانات إضافية.
+- Inline Mode.
+- Mini Apps.
+- Group Privacy Mode وصلاحيات المشرفين.
+- Managed Bots / Bot Manager لإنشاء بوتات وإدارتها نيابة عن أصحابها.
+- Middleware وContext وSessions وPlugins في مكتبات JavaScript.
+
+المراجع الرسمية/الفنية التي تمت مراجعتها عند إعداد الوثيقة:
+
+1. Telegram Bots Introduction:
+https://core.telegram.org/bots
+
+2. Telegram Bot Features:
+https://core.telegram.org/bots/features
+
+3. Telegram Bot API Reference:
+https://core.telegram.org/bots/api
+
+4. Telegram Bots FAQ:
+https://core.telegram.org/bots/faq
+
+5. Telegram Bot Payments:
+https://core.telegram.org/bots/payments
+
+6. grammY Documentation — Middleware:
+https://grammy.dev/guide/middleware
+
+7. grammY Sessions:
+https://grammy.dev/plugins/session
+
+8. grammY Conversations:
+https://grammy.dev/plugins/conversations
+
+9. grammY GitHub:
+https://github.com/grammyjs/grammY
+
+10. node-telegram-bot-api npm:
+https://www.npmjs.com/package/node-telegram-bot-api
+
+11. node-telegram-bot-api GitHub:
+https://github.com/yagop/node-telegram-bot-api
+
+12. Node.js Permissions Documentation:
+https://nodejs.org/api/permissions.html
+
+ملاحظات على المراجع:
+- وثائق Telegram تتغير باستمرار؛ يجب مراجعة Bot API Changelog قبل تثبيت أي حدود رقمية أو أسماء حقول في التنفيذ.
+- صفحة Telegram Bot API التي تمت مراجعتها تضمنت Bot API 10.5 بتاريخ 22 نوفمبر 2026، بما في ذلك إعدادات بوت إضافية وإدارة بعض أوضاع الاستقبال.
+- مكتبات Node.js تتغير إصداراتها وبنيتها؛ يجب مراجعة README وChangelog للإصدار الفعلي وقت بناء SDK الخاص بـDigital Chat.
+- هذه المراجع للإلهام المعماري والوظيفي فقط. يجب أن تكون واجهات Digital Chat وأسماؤه وقواعده وعقوده مستقلة وموثقة.
+
+====================================================================
+25) تعليمات الإنهاء والتسليم
+====================================================================
+
+اعتبر العمل مكتملاً فقط عند تحقق جميع النقاط التالية:
+
+[ ] إنشاء Bot Manager حقيقي داخل Digital Chat.
+[ ] إنشاء وإدارة Bots من التطبيق.
+[ ] إصدار وتدوير وإبطال Tokens بأمان.
+[ ] Bot API تعمل من خارج التطبيق عبر HTTPS.
+[ ] Polling يعمل مع حفظ Cursor ومنع التكرار.
+[ ] Webhooks تعمل مع Secret Verification وRetry.
+[ ] مكتبة Node.js منشأة داخل المستودع ومجهزة للنشر إلى npm.
+[ ] SDK تدعم Commands وEvents وMiddleware وContext وSessions.
+[ ] SDK تدعم Keyboards وCallbacks والوسائط الأساسية.
+[ ] CLI يعمل لإنشاء مشروع وفحصه وتشغيله.
+[ ] أمثلة Hello وEcho وSupport وModeration قابلة للتشغيل.
+[ ] توثيق API وSDK مكتمل.
+[ ] My Bots وDeveloper Portal وLogs وAnalytics تعمل ببيانات حقيقية.
+[ ] الصلاحيات وعزل بيانات البوتات مطبقان في Backend.
+[ ] واجهات الإدارة لا تكشف التوكنات بعد الإصدار الأول.
+[ ] الاختبارات تغطي إنشاء البوت والتوكن والرسائل والتحديثات والخصوصية.
+[ ] المشروع يعمل على Termux دون Docker كشرط أساسي.
+[ ] لا توجد أزرار غير موصولة بوظائف.
+[ ] لا توجد بيانات وهمية في شاشات الإنتاج.
+[ ] يوجد README يشرح التشغيل والبناء والاختبار والنشر.
+[ ] يوجد ملف .env.example دون أسرار حقيقية.
+[ ] يوجد تقرير نهائي يوضح ما تم تنفيذه وما لم يتم تنفيذه وأسباب أي نقص.
+
+النتيجة المطلوبة:
+منصة بوتات متكاملة داخل Digital Chat تمنح المطور تجربة مشابهة من حيث المرونة وسهولة الاستخدام لمنظومة Telegram Bots، مع Bot Manager على نمط BotFather، وBot API موثقة، ومكتبة Node.js رسمية شبيهة في سهولة الاستخدام بمكتبات node-telegram-bot-api وgrammY، بالإضافة إلى CLI ولوحة مطور وبيئة اختبار وأدوات أمان وتشغيل حقيقية.
+
+انتهت الوثيقة.
+====================================================================

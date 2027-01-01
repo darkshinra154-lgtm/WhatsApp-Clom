@@ -1,0 +1,20 @@
+{
+  "name": "digital-chat-server",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Termux-compatible Node.js server connecting Digital Chat userapp, ownerapp, Firebase Auth verification, segmented atomic JSON storage, and full Bot Platform API (Polling + HMAC Webhooks).",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "@ngrok/ngrok": "^1.8.1",
+    "dotenv": "^16.4.7"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test test/server.test.js",
+    "check": "node --check src/server.js src/config.js src/security.js src/storage.js src/realtime.js src/botEngine.js src/routes.js src/tunnel.js src/validation.js"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "name": "@digitalchat/bot-cli",
+  "version": "1.0.0",
+  "description": "Developer CLI for scaffolding, diagnosing, and configuring Digital Chat bots (Termux-compatible).",
+  "type": "module",
+  "bin": {
+    "dc-bot": "./bin/dc-bot.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "check": "node --check bin/dc-bot.js"
+  }
+}

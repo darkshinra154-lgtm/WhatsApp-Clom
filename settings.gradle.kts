@@ -20,5 +20,5 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Digital Chat"
-include(":app")
+include(":userapp", ":ownerapp")
  

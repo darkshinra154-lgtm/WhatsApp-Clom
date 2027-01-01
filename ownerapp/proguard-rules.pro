@@ -1,0 +1,4 @@
+-keep class androidx.concurrent.futures.** { *; }
+-keep interface com.google.common.util.concurrent.ListenableFuture { *; }
+-dontwarn com.google.common.util.concurrent.ListenableFuture
+-keep class androidx.profileinstaller.** { *; }

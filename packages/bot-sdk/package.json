@@ -1,0 +1,25 @@
+{
+  "name": "@digitalchat/bot-sdk",
+  "version": "1.0.0",
+  "description": "Official JavaScript SDK for Digital Chat Bots — ESM & CommonJS, Termux-compatible, Middleware, Context, Sessions, Keyboards, Long Polling, and HMAC Webhooks.",
+  "type": "module",
+  "main": "./src/index.cjs",
+  "module": "./src/index.js",
+  "types": "./src/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./src/index.js",
+      "require": "./src/index.cjs",
+      "types": "./src/index.d.ts"
+    }
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "test": "node --test test/sdk.test.js",
+    "check": "node --check src/index.js src/bot.js src/api.js src/context.js src/keyboards.js src/errors.js src/storage.js src/webhook.js"
+  },
+  "keywords": ["digitalchat", "bot", "sdk", "termux", "chatbot"],
+  "license": "MIT"
+}
